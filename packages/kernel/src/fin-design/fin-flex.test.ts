@@ -126,6 +126,25 @@ describe('orthotropic G10 material & CLT rotation', () => {
     expect(kPpa).toBeGreaterThan(kPps);
     expect(kPps).toBeGreaterThan(kPet);
   });
+
+  it('includes woven linen/canvas phenolic (NEMA LE/CE) with directional weave stiffness', () => {
+    const honeycomb = FIN_FLEX_MATERIALS.find((m) => m.id === 'honeycomb')!;
+    const phenolic = FIN_FLEX_MATERIALS.find((m) => m.id === 'phenolic-linen')!;
+    const pet = FIN_FLEX_MATERIALS.find((m) => m.id === 'pet-cf')!;
+    expect(phenolic.woven).toBe(true);
+    expect(directionalFlexuralModulus(phenolic, 0, 0)).toBeGreaterThan(
+      directionalFlexuralModulus(phenolic, 0, 45),
+    );
+
+    const fin = defaultFinDesign('side', 'left');
+    const kHoneycomb = analyzeFinFlex(fin, { material: honeycomb }).stiffnessNPerMm;
+    const kPhenolic0 = analyzeFinFlex(fin, { material: phenolic, weaveAngleDeg: 0 }).stiffnessNPerMm;
+    const kPhenolic45 = analyzeFinFlex(fin, { material: phenolic, weaveAngleDeg: 45 }).stiffnessNPerMm;
+    const kPet = analyzeFinFlex(fin, { material: pet }).stiffnessNPerMm;
+    expect(kHoneycomb).toBeGreaterThan(kPhenolic0);
+    expect(kPhenolic0).toBeGreaterThan(kPet);
+    expect(kPhenolic0).not.toBeCloseTo(kPhenolic45, 1);
+  });
 });
 
 describe('DKT plate solver analytical oracle', () => {

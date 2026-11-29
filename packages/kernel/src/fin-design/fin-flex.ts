@@ -99,6 +99,16 @@ export const FIN_FLEX_MATERIALS: readonly FinFlexMaterial[] = [
     woven: true,
   },
   {
+    id: 'phenolic-linen',
+    label: 'Linen / canvas phenolic',
+    e1GPa: 11.0,
+    e2GPa: 9.5,
+    g12GPa: 2.6,
+    nu12: 0.26,
+    strengthMPa: 140,
+    woven: true,
+  },
+  {
     id: 'ppa-cf',
     label: 'PPA-CF (3D print)',
     e1GPa: 9.6,
