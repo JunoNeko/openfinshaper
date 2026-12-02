@@ -47,6 +47,12 @@ export const routes: RouteRecord[] = [
         children: [{ index: true, lazy: page(() => import('./pages/docs/FinDesigner')) }],
       },
       {
+        path: 'about',
+        element: <FinHelpLayout />,
+        entry: 'src/layouts/FinHelpLayout.tsx',
+        children: [{ index: true, lazy: page(() => import('./pages/About')) }],
+      },
+      {
         path: 'privacy',
         element: <FinHelpLayout />,
         entry: 'src/layouts/FinHelpLayout.tsx',

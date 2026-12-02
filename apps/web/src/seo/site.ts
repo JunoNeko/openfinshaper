@@ -23,6 +23,12 @@ export const OG_IMAGE = '/og-cover.png';
 /** This project's source. */
 export const GITHUB_URL = 'https://github.com/JunoNeko/openfinshaper';
 
+/** Upstream surfboard CAD project OpenFinShaper forked from. */
+export const OPENSHAPER_URL = 'https://openshaper.com';
+
+/** Official Instagram account. */
+export const INSTAGRAM_URL = 'https://www.instagram.com/openfinshaper/';
+
 /** Contact address for feedback, bugs, feature requests and enquiries. */
 export const CONTACT_EMAIL = 'stephen.franklin@outlook.com';
 export const CONTACT_MAILTO = `mailto:${CONTACT_EMAIL}`;

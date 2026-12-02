@@ -46,6 +46,7 @@ const SITE_TAGLINE = 'Free, open-source surf fin design software';
 const SITEMAP_ROUTES: { path: string; priority: string; changefreq: string }[] = [
   { path: '/fin', priority: '1.0', changefreq: 'weekly' },
   { path: '/docs/fin-designer', priority: '0.8', changefreq: 'weekly' },
+  { path: '/about', priority: '0.6', changefreq: 'monthly' },
   { path: '/privacy', priority: '0.3', changefreq: 'yearly' },
 ];
 

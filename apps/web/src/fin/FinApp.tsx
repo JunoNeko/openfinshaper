@@ -73,6 +73,8 @@ import { shortcutKeys } from '../shortcuts';
 import { FinOutlinePane } from './FinOutlinePane';
 import { FinSectionPane, FinSectionTools } from './FinSectionPane';
 import { BuyMeACoffee } from './BuyMeACoffee';
+import { InstagramIcon } from '../components/marks';
+import { INSTAGRAM_URL } from '../seo/site';
 import { FlexAnalysisDialog } from './FlexAnalysisDialog';
 import { PanelSetupDialog } from './PanelSetupDialog';
 import { BUILD_COMMIT, BUILD_TIME, buildLabel } from '../build-info';
@@ -1439,11 +1441,28 @@ export function FinApp() {
           />
           <SettingsButton settings={settings} onChange={changeSettings} />
           <a
-            className="px-2 text-sm text-muted-foreground underline-offset-4 hover:underline"
+            className="px-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             href="/docs/fin-designer"
           >
             Help
           </a>
+          <a
+            className="px-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            href="/about"
+          >
+            About
+          </a>
+          <Tooltip label="Follow OpenFinShaper on Instagram">
+            <a
+              href={INSTAGRAM_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="OpenFinShaper on Instagram (opens in a new tab)"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <InstagramIcon className="h-4 w-4" />
+            </a>
+          </Tooltip>
         </div>
       </header>
       {/* Which small slot holds the 3D view: its row is taller, the model and its tools
