@@ -58,6 +58,9 @@ describe('About page', () => {
     for (const link of instagramLinks) {
       expect(link.getAttribute('href')).toBe('https://www.instagram.com/openfinshaper/');
     }
+    expect(screen.getByRole('link', { name: /Buy me a coffee/i }).getAttribute('href')).toBe(
+      'https://buymeacoffee.com/stephenfranklin',
+    );
 
     const img = screen.getByRole('img', { name: /3D render of a surfboard fin/i });
     expect(img.getAttribute('src')).toBe('/images/about-fin.jpg');

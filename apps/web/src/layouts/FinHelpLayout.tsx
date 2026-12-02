@@ -5,6 +5,7 @@
  */
 import { Link, Outlet } from 'react-router-dom';
 import { InstagramIcon } from '../components/marks';
+import { BuyMeACoffee } from '../fin/BuyMeACoffee';
 import { INSTAGRAM_URL } from '../seo/site';
 import '../marketing.css';
 
@@ -16,7 +17,8 @@ export function FinHelpLayout() {
           <Link to="/fin" className="text-sm font-semibold text-foreground hover:opacity-90">
             OpenFinShaper
           </Link>
-          <nav aria-label="Site navigation" className="flex items-center gap-4">
+          <nav aria-label="Site navigation" className="flex items-center gap-3 sm:gap-4">
+            <BuyMeACoffee />
             <Link
               to="/docs/fin-designer"
               className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
