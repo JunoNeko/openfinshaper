@@ -39,9 +39,11 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section id={id} className="scroll-mt-24">
-      <h2 className="font-display mt-12 text-2xl first:mt-0">{title}</h2>
-      <div className="mt-4 space-y-4 leading-relaxed text-muted-foreground">{children}</div>
+    <section id={id} className="mt-14 scroll-mt-24 first:mt-0">
+      <h2 className="font-display text-2xl">{title}</h2>
+      <div className="mt-4 space-y-4 leading-relaxed text-muted-foreground [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4">
+        {children}
+      </div>
     </section>
   );
 }
@@ -60,6 +62,28 @@ export function Terms({ children }: { children: ReactNode }) {
   return <dl className="mt-2">{children}</dl>;
 }
 
+/** Framed screenshot or illustration with an optional plain-English caption. */
+export function HelpFigure({
+  src,
+  alt,
+  caption,
+}: {
+  src: string;
+  alt: string;
+  caption?: string;
+}) {
+  return (
+    <figure className="my-6 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <img src={src} alt={alt} loading="lazy" className="block h-auto w-full" />
+      {caption && (
+        <figcaption className="border-t border-border px-4 py-2.5 text-xs leading-relaxed text-muted-foreground">
+          {caption}
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
 export function DocsPage({ route, title, lede, toc, notice, children }: DocsPageProps) {
   return (
     <>
@@ -69,7 +93,7 @@ export function DocsPage({ route, title, lede, toc, notice, children }: DocsPage
         <aside className="lg:sticky lg:top-24 lg:self-start">
           {toc && toc.length > 0 && <Toc items={toc} />}
         </aside>
-        <article className="min-w-0 max-w-2xl">
+        <article className="min-w-0 max-w-3xl">
           {notice}
           {children}
         </article>

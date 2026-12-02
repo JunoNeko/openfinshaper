@@ -19,7 +19,7 @@ import {
 } from '@openshaper/kernel';
 import { Link } from 'react-router-dom';
 import { shortcutKeys } from '../../shortcuts';
-import { DocsPage, Section, Term, Terms } from './DocsPage';
+import { DocsPage, HelpFigure, Section, Term, Terms } from './DocsPage';
 
 /** Kernel cm to a "12.7 mm" string. Numbers come from the kernel so the page can't drift. */
 const mm = (cm: number) => `${Number((cm * 10).toFixed(2))} mm`;
@@ -37,7 +37,7 @@ function FeedbackNotice() {
       aria-label="Feedback"
       className="mb-10 rounded-lg border border-primary/40 bg-primary/10 px-5 py-4 text-foreground"
     >
-      Please email feedback to:{' '}
+      Got feedback or found a bug? Email:{' '}
       <a className="font-medium text-primary underline underline-offset-4" href={`mailto:${email}`}>
         {email}
       </a>
@@ -54,702 +54,577 @@ export default function DocsFinDesigner() {
       notice={<FeedbackNotice />}
       route="/docs/fin-designer"
       title="OpenFinShaper help"
-      lede="Design a Futures-tab surf fin from scratch — profile, foil and flex — and export it for a CNC mill or a 3D printer."
+      lede="Everything you need to design a surf fin from scratch — outline, foil, thickness, flex and tab — and export it for CNC machining or 3D printing."
       toc={[
-        { id: 'start', label: 'Starting a fin' },
-        { id: 'outline', label: 'The profile' },
-        { id: 'sweep', label: 'The foil sweep' },
-        { id: 'foil', label: 'The foil' },
-        { id: 'control sections', label: 'Control sections' },
+        { id: 'start', label: 'Getting started' },
+        { id: 'outline', label: 'Shaping the profile' },
+        { id: 'sweep', label: 'How the foil sweeps' },
+        { id: 'foil', label: 'Editing the foil' },
+        { id: 'slices', label: 'Control sections' },
         { id: 'cant-lines', label: 'Cant lines' },
-        { id: 'taper', label: 'Thickness and flex' },
-        { id: 'base', label: 'The tab' },
-        { id: 'tab', label: 'Placing the fin on its tab' },
-        { id: 'analysis', label: 'Section analysis' },
-        { id: 'colours', label: 'What the colours mean' },
-        { id: 'rules', label: 'The rules it keeps' },
-        { id: 'files', label: 'Saving your work' },
-        { id: 'import', label: 'Importing drawings' },
-        { id: 'export', label: 'Exporting for CNC and printing' },
+        { id: 'taper', label: 'Thickness taper' },
+        { id: 'flex', label: 'Flex & stiffness' },
+        { id: 'base', label: 'Fin tabs & bases' },
+        { id: 'tab', label: 'Position, cant & toe' },
+        { id: 'analysis', label: '3D & section analysis' },
+        { id: 'colours', label: 'Colour key' },
+        { id: 'rules', label: 'Built-in guardrails' },
+        { id: 'files', label: 'Saving & pairs' },
+        { id: 'panel', label: 'CNC panel fit & nesting' },
+        { id: 'import', label: 'Importing drawings & ghosts' },
+        { id: 'settings', label: 'File settings' },
+        { id: 'export', label: 'Exporting for CNC & 3D print' },
       ]}
     >
-      <Section id="start" title="Starting a fin">
+      <Section id="start" title="Getting started">
         <p>
-          Open the <Link to="/fin">fin designer</Link> and choose a starting fin from{' '}
-          <strong>New fin</strong>. The starting fins are a place to begin, not a catalogue: reshape
-          them as far as you like. Each one sits on a standard tab, which you don&apos;t edit (see
-          The tab).
+          Open the <Link to="/fin">fin designer</Link> and pick a template from{' '}
+          <strong>New fin</strong>. Think of these templates as quick starting shapes rather than
+          fixed models — you can push, pull and reshape every curve as far as you like. Each fin
+          sits on a real-world tab that you swap from a dropdown (see{' '}
+          <a href="#base">Fin tabs &amp; bases</a>).
+        </p>
+        <HelpFigure
+          src="/images/help/workspace-overview.png"
+          alt="OpenFinShaper workspace showing the Profile view on the left and the Foil, Thickness and 3D views on the right"
+          caption="The four views stay in sync as you edit. Click the expand icon on any right-hand panel to swap it into the big workspace on the left."
+        />
+        <p>
+          Your fin is always shown four ways at once: <strong>Profile</strong>,{' '}
+          <strong>Foil</strong>, <strong>Thickness</strong> and <strong>3D</strong>. One fills the
+          big pane on the left while the other three stack on the right. Hit the little expand icon
+          on any small pane to swap it into the main workspace and reveal its full toolbar. Live
+          measurements (area, depth, base length, rake and overhang) run along the bottom bar.
         </p>
         <Terms>
           <Term name="Side, left or right">
-            The {mm(side.height)}-deep side tab, with cant. Left and right are mirror images: the
-            outside face points to the rail. They are named the way fin makers mark them, with the
-            board seen from below, nose up — so a left fin goes on the rider&apos;s right rail.
+            Starts on the {mm(side.height)} deep Futures side tab with cant built in. Left and right
+            fins are named the standard fin-maker way — looking at the bottom of the board with the
+            nose pointing up (so a &ldquo;left&rdquo; fin sits on the surfer&apos;s right rail).
           </Term>
           <Term name="Quad rear, left or right">
-            The shallower {mm(centre.height)} tab (quad rears sit where the tail is thinner), with
-            cant.
+            Uses the shallower {mm(centre.height)} tab (made for thinner board tails) with cant.
           </Term>
-          <Term name="Centre">The {mm(centre.height)} tab, upright, with a symmetric foil.</Term>
+          <Term name="Centre">
+            Sits upright on the {mm(centre.height)} tab with a symmetric 50/50 foil.
+          </Term>
           <Term name="Twin fin, left or right">
-            A tall, raked twin fin on the side tab, with cant, its rear running out behind the tab
-            over a raised underside. A starting point for the rear overhang twins and keels need.
+            A tall, raked twin on a side tab with a raised rear overhang behind the box.
           </Term>
           <Term name="Keel, left or right">
-            A long, low keel on the side tab, with cant, its raised rear running well back behind
-            the tab.
+            A long, low keel fin with a generous raised underside extending past the back of the
+            tab.
           </Term>
           <Term name="Canard, left or right">
-            A small fin on the FCS single tab (see <a href="#base">The tab</a>), its base centred
-            over the tab, with a flat inside face and no cant: the plug carries it.
+            A compact trailer/stabiliser fin centred on an FCS single tab, with a flat inside face
+            and zero cant (the board plug sets the cant).
           </Term>
           <Term name="Single fin (US box)">
-            A raked 8&quot; ({mm(20.32)}) longboard single fin on a US box head (see{' '}
-            <a href="#base">The tab</a>), with a symmetric foil {mm(1)} thick at the base and no
-            cant.
+            A classic 8&quot; ({mm(20.32)}) longboard fin on a US box head with a symmetric{' '}
+            {mm(1)} base foil and no cant.
           </Term>
         </Terms>
         <p>
-          Both tabs are {mm(side.length)} long and {mm(side.thickness)} thick. Lengths are shown in
-          millimetres unless you choose inches in <a href="#settings">File settings</a>.
-        </p>
-        <p>
-          The fin is shown four ways: the profile, the foil, the thickness and a 3D view. One fills
-          the large pane on the left and the other three sit in small panes on the right; the swap
-          button on a small pane brings its view into the large pane. The large pane&apos;s toolbar
-          holds that view&apos;s controls. The 3D view keeps its controls (side, cant and position)
-          under it when it is small. The measurements run along the bottom.
+          Lengths show in millimetres by default, or you can switch to inches anytime in{' '}
+          <a href="#settings">File settings</a>.
         </p>
       </Section>
 
-      <Section id="outline" title="The profile">
+      <Section id="outline" title="Shaping the profile">
         <p>
-          The profile shows the fin from the side, drawn over its tab, front on the left and rear on
-          the right, as fin designers draw it and as the foil view runs. Drag a point or a handle to
-          reshape it; double-click the curve to add a point; select a point and press Delete to
-          remove it. The toolbar&apos;s point tools do the same for the selected point on any curve
-          — <strong>+</strong> adds a point halfway to the next, <strong>−</strong> deletes it — and
-          make it <strong>Smooth</strong> (its handles in line) or a <strong>Corner</strong> (each
-          handle free). A curve&apos;s two end points stay put. Drag empty space to pan and scroll
-          to zoom. The profile starts and ends on the base: its two ends slide along it.
+          The Profile view shows your fin side-on over its tab, with the leading edge on the left
+          and the trailing edge on the right. Drag any dot or curve handle to tweak the outline.
+          Double-click anywhere on the line to add a new point, or select a point and hit{' '}
+          <strong>Delete</strong> to remove it.
         </p>
         <p>
-          To move several points at once, hold Shift and click each one (Shift-click a selected
-          point to drop it). Then drag any of them: the others follow the same distance the same
-          way, and they all stop together where the fin would break a rule. An end point in the
-          group stays on its line (the base, the tip or the chord). Delete removes every selected
-          point that can go. This works on any curve: the profile, the foil faces and the thickness
-          curve.
+          In the toolbar, <strong>+</strong> splits the curve halfway to the next point,{' '}
+          <strong>−</strong> deletes the selected point, <strong>Smooth</strong> locks its handles
+          into a flowing tangent, and <strong>Corner</strong> lets each side bend independently.
+          Drag empty canvas to pan, and scroll to zoom.
         </p>
         <p>
-          <strong>Depth</strong> stretches the profile to a new height over the same base. Readouts
-          show the area (the profile above the tab), depth, base length and rake — the angle from
-          where the leading edge meets the base to the tip, measured from upright.
-        </p>
-        <p>
-          <strong>Scale</strong>, the icon at the top left of the profile view, below the ghost,
-          makes the whole profile larger or smaller, evenly. A dashed box appears round the profile,
-          showing its depth and base length, with a square block at its top-left corner. Drag the
-          block out toward the top left to make the fin larger, or in toward the bottom right to
-          make it smaller; the percentage shows as you drag. The rear end of the base stays put on
-          the top of the tab, so the fin stays on the tab and keeps its place at the back of it. (On
-          a raked fin the tip reaches back past the base, so the box&apos;s lower-right corner is a
-          little behind that point.) The fin stops growing where it would break a rule, such as
-          overhanging the front of the tab. Let go and the tool puts itself away; the whole drag is
-          one undo step. Press Escape or click away from the block to put it away without scaling.
-          Only the profile changes: the thickness stays as it was.
-        </p>
-      </Section>
-
-      <Section id="sweep" title="The foil sweep">
-        <p>
-          The fin is foiled the way a foiler works it: the foil starts along the base and sweeps up
-          the blade, turning as it goes, until it lies across the tip. The profile shows where it
-          starts and ends as two thin green lines, <strong>Base foil</strong> along the base and{' '}
-          <strong>Tip foil</strong> across the tip. In between, every section runs from the leading
-          edge to the trailing edge, so each edge is foiled straight across, hooked tips and raised
-          rears included, and the foil blends from the base foil to the tip foil. The tip line is
-          one of those sections, exactly straight: the tip foil lies along it as you drew it, at one
-          thickness. Past it the thickness path carries on along its own curve until it meets the
-          profile, at the <strong>tip point</strong>, and the sections close up to that point: each
-          is the tip foil, shrinking with it, thickest on the path, as thick as the thickness curve
-          says there, but never thicker for its length than the tip foil on the tip line, so near
-          the tip point the tip foil shrinks whole and the tip closes cleanly whatever the
-          curve&apos;s end does. Moving the tip line moves where the path crosses it, and so steers
-          the tip point. The whole surface is one smooth piece, so blending the foils, thickness,
-          cant and toe can&apos;t crease it; check it with <a href="#analysis">Zebra</a>.
-        </p>
-        <p>
-          Click either green line to edit its foil: it glows, and the foil view shows that foil with
-          its name, the tip foil turned level. The foil view&apos;s <strong>Base</strong> and{' '}
-          <strong>Tip</strong> tabs do the same. Until you change it, the tip foil is the base foil.
-          Drag either green dot at the ends of the tip line along the profile to move where the
-          sweep ends: it starts where the profile begins to curve tightly into the tip. The top of
-          the fin counts as tip: the dot on the leading edge&apos;s side starts where the leading
-          edge turns onto the top (within 20° of level), so the sections near the top run level, and
-          a cut near the top is thickest toward its front, as a foil is. Drag it anywhere along the
-          profile, round the top included: further round, the sections near the top slant down
-          toward the trailing edge, and so does the thickness.
-        </p>
-        <p>
-          The dashed amber line is the <strong>thickness path</strong>: where each section is
-          thickest, from the base to the tip line, and on past it to the tip point. Its ends are the
-          base and tip foils&apos; thickest points, so the two always agree: drag the path&apos;s
-          end dot in the profile and that foil is reshaped to match; drag the orange{' '}
-          <strong>thickest point</strong> dot in the foil view (or reshape the foil) and the path
-          follows. The middle dot moves only the path. Each section is as thick on the path as the
-          thickness curve says at that point along the fin: the curve is read along the path, from
-          the base round to the tip, so on a hooked or swept fin it follows the arm.
-        </p>
-        <p>
-          On a raised rear the sweep starts along the underside too, so the underside keeps the
-          foil&apos;s thickness rather than thinning to an edge.
-        </p>
-      </Section>
-
-      <Section id="foil" title="The foil">
-        <p>
-          The foil view shows the foil being edited true to scale: as thick for its chord as the
-          thickness curve makes it there, the outside face above the chord line and the inside face
-          below, its name at the top right; the toolbar holds its controls. Scroll to zoom in on a
-          thin foil. Its tabs pick the foil: <strong>Base</strong> and <strong>Tip</strong>, the
-          sweep&apos;s two (see <a href="#sweep">The foil sweep</a>), then each control section
-          foil, by how far along the fin it is (see <a href="#slices">Control sections</a>). Its
-          size follows the profile and the thickness curve; this pane sets only its shape. With a
-          panel set in <a href="#settings">File settings</a>, the panel&apos;s two faces are drawn
-          level and true to scale either side of the foil, slate when the fin fits it and orange
-          when not.
+          <strong>Moving a group of points:</strong> hold <strong>Shift</strong> and click multiple
+          points to select them together (Shift-click again to drop one). Dragging any selected
+          point moves the whole group together and stops automatically if you hit a design limit.
+          This works across every curve in the app — profile, foil faces and thickness.
         </p>
         <Terms>
-          <Term name="Asymmetric">
-            A side fin&apos;s foil, with an inside face of its own. Choosing it starts with a flat
-            inside face, the usual side-fin foil (100 / 0). The <strong>Outside</strong> and{' '}
-            <strong>Inside</strong> boxes beside it in the toolbar say how the thickness is shared,
-            the way shapers describe a foil: 70 / 30 is 70% of the thickness above the chord line
-            and 30% below. Type either and the other follows; Enter builds the foil as a rounded
-            leading edge on each face, as tall as that face&apos;s share of the thickness, then a
-            straight line on to the trailing edge: in the fin each radius is four times longer than
-            it is tall, a fine nose with the thickest point about a sixth of the way back. Each face
-            gets a point halfway round its radius and one where it meets the line, to reshape it
-            from. The sizes are true to the fin: its thickness and chord at the base, or at the
-            control section being edited. The split goes from 100 / 0 down to 51 / 49: an even split
-            is a symmetric foil, which has its own button. An asymmetric foil&apos;s leading- and
-            trailing-edge points can be dragged off the chord line, outboard or inboard, to blend a
-            twist: both faces move with them, so the edge stays closed and at the minimum thickness,
-            and the edge moves with the foil as it scales. A new control section copies the edge
-            where the fin has it. Making the foil symmetric or flat inside brings its edges back to
-            the line.
+          <Term name="Depth">
+            Stretches or shrinks the fin&apos;s height while keeping the base length the same.
+          </Term>
+          <Term name="Scale tool">
+            Click the scale icon at the top left of the Profile view (just below the ghost icon) to
+            resize the whole outline proportionally. Drag the corner handle outward to grow the fin
+            or inward to shrink it — the back of the base stays anchored to the tab and your
+            thickness curve stays untouched. Release to finish (it counts as a single Undo step), or
+            press Escape to cancel.
+          </Term>
+        </Terms>
+      </Section>
+
+      <Section id="sweep" title="How the foil sweeps">
+        <p>
+          OpenFinShaper builds the 3D blade the same way a craftsman hand-foils a fin: the foil
+          starts along the base and sweeps smoothly up the blade until it reaches the tip.
+        </p>
+        <p>
+          You&apos;ll see two green lines in the Profile view — <strong>Base foil</strong> at the
+          bottom and <strong>Tip foil</strong> near the top. Click either green line (or use the{' '}
+          <strong>Base</strong> / <strong>Tip</strong> buttons in the Foil pane) to edit that
+          section. Until you change the tip foil, it simply matches the base foil.
+        </p>
+        <p>
+          Drag the green dots at either end of the <strong>Tip foil</strong> line to choose where
+          the main sweep finishes and rounds off into the tip. Beyond that line, the tip foil tapers
+          cleanly down to the tip point so the top closes smoothly without pinching or creasing.
+        </p>
+        <p>
+          The dashed orange line is the <strong>thickness path</strong> — it marks the thickest
+          ridge running up the blade from base to tip. Move the orange end dots in the Profile view
+          (or drag the orange <strong>thickest</strong> dot in the Foil view) and both views stay
+          locked in sync. The middle orange dot lets you curve that thick ridge along a swept or
+          hooked template.
+        </p>
+      </Section>
+
+      <Section id="foil" title="Editing the foil">
+        <p>
+          The Foil view shows your cross-section at true scale — the outside face (cyan) sits above
+          the chord line and the inside face (violet) sits below. Use the mouse wheel to zoom in on
+          thin sections, and switch between <strong>Base</strong>, <strong>Tip</strong> and any{' '}
+          <a href="#slices">control sections</a> using the top buttons.
+        </p>
+        <HelpFigure
+          src="/images/help/foil-view.png"
+          alt="Foil view in the large pane with Analysis enabled, showing the outside cyan curve, flat purple inside face, NACA preset dropdown and stacked section comparison"
+          caption="Foil view in the main pane with Outside/Inside split, NACA presets and Analysis turned on to compare sections up the blade."
+        />
+        <p>
+          If you&apos;ve set a CNC panel thickness in <a href="#settings">File settings</a>, two
+          horizontal reference lines show the faces of your material at true scale — slate grey when
+          the foil fits inside the sheet, orange when it pokes out.
+        </p>
+        <Terms>
+          <Term name="Asymmetric (side fins)">
+            Gives the inside face its own curve — flat by default (100 / 0). Type any split into the{' '}
+            <strong>Outside / Inside</strong> boxes (like 70 / 30 or 80 / 20) and press Enter to
+            generate a clean foil with that thickness balance. On an asymmetric foil you can also
+            drag the leading or trailing edge slightly off the chord line to add subtle twist or
+            camber.
           </Term>
           <Term name="Symmetric">
-            The same curve on both faces — always the case on a centre fin. Its edges stay on the
-            chord line.
+            Mirrors the curve on both faces (50 / 50) — always locked on for centre fins.
           </Term>
           <Term name="NACA presets">
-            Pick a NACA 4-digit foil from the list (2412, 0010, …), or Other… to type any code, and
-            Apply to replace both faces with that foil, six points each; they stay editable
-            afterwards. The convex face goes outside. A centre fin takes only symmetric 00xx foils.
-            The foil keeps its proportions above the minimum thickness, so a 2412 stays 2 : 12
-            camber to thickness however thick the fin.
+            Pick a classic 4-digit NACA foil (like 0008, 0010 or 2412) or choose{' '}
+            <strong>Other…</strong> to type any custom code, then click <strong>Apply</strong>. You
+            can still tweak every point afterwards.
           </Term>
-          <Term name="Analysis">
-            At the top left of the foil view, as in the 3D view: draws the fin&apos;s other sections
-            faintly behind the foil you are editing, to compare them. <strong>Align</strong> lines
-            them up with it at the <strong>Thickest point</strong>, the <strong>Front</strong> or
-            the <strong>Rear</strong>, each in its own chord&apos;s frame; or{' '}
-            <strong>On the tab</strong>, where they really sit, seen from above, so the cant leans
-            the higher ones out and toe turns them. <strong>Show</strong> picks the base and tip
-            foils and the control sections, each as it lies (a tip foil on a steep tip line is seen
-            nearly edge-on, a thin line), or horizontal <strong>sections every</strong> so many
-            millimetres (10 mm to start). They are true to scale against your foil, and the higher
-            on the fin, the brighter, so the stack reads from base to tip; point at one to see which
-            it is.
+          <Term name="Foil Analysis">
+            Click <strong>Analysis</strong> at the top left of the Foil view to overlay faint ghost
+            slices from the rest of the fin behind the foil you&apos;re editing. Line them up by{' '}
+            <strong>Thickest point</strong>, <strong>Front</strong>, <strong>Rear</strong>, or{' '}
+            <strong>On the tab</strong> (showing real cant lean and toe). Hover any slice to see
+            its height.
           </Term>
         </Terms>
       </Section>
 
       <Section id="slices" title="Control sections">
         <p>
-          The sweep carries one foil up the blade. A <strong>control section</strong> sets the foil
-          on one line across the fin, from edge to edge, always below the tip line.{' '}
-          <strong>Add control section</strong> (in the profile&apos;s toolbar) puts a dashed line
-          across the profile, following the fin; drag it along the fin in the profile or the
-          thickness view. A control section can be dragged past another: it waits just short of it,
-          then hops to the other side, and it takes its foil with it. Its name is its distance along
-          the fin from the base. Each control section has its own foil: pick its tab in the foil
-          view and shape it with the same tools, NACA presets included. A new control section starts
-          as the shape already there, drawn with as few points as follow it to within 2% of its
-          thickness, so adding one changes next to nothing until you reshape it.
+          Want the middle of your fin to have a fuller foil, double-foil inside, or a sharper
+          leading edge than the base? Click <strong>Add control section</strong> in the Profile
+          toolbar to drop a dashed pink line across the blade.
         </p>
         <p>
-          A control section&apos;s foil is the fin&apos;s shape along its line, exactly as drawn.
-          Its change blends smoothly into the fin over 15% of the way along the fin below and above
-          it — less where the base, the tip line or the next control section is nearer — and has
-          always gone by the tip line, so it never disturbs the tip foil. Two control sections
-          closer than that hold their changes all the way between them. The thickness still comes
-          from the thickness curve, so a control section changes the foil&apos;s shape, not how
-          thick it is; it has no thickest-point handle. <strong>Remove control section</strong>,
-          next to Add control section, takes the selected control section away: click a control
-          section&apos;s line (or its foil tab) to select it. Control sections keep at least 2% of
-          the way from each other and from the base and tip line.
+          Drag the line up or down to place it, then open its tab in the Foil view and shape it
+          however you want (NACA presets work here too). OpenFinShaper blends the foil smoothly into
+          and out of that section without changing your thickness curve. To remove one, select its
+          line or foil tab and click <strong>Remove control section</strong>.
         </p>
         <p>
-          A control section sets the foil only. To bend or twist the blade, use a{' '}
-          <a href="#cant-lines">cant line</a>.
+          Control sections only change foil shape — to bend cant or twist toe higher up the blade,
+          use a <a href="#cant-lines">cant line</a>.
         </p>
       </Section>
 
       <Section id="cant-lines" title="Cant lines">
         <p>
-          A <strong>cant line</strong> changes the blade&apos;s cant and toe from a height up: more
-          cant leans the upper blade out, and toe twists it in or out, as a hatchet fin&apos;s tip
-          often does. The line is level, so the bend runs along the water&apos;s flow, not across
-          it. <strong>Add cant line</strong> in the profile&apos;s toolbar puts one at a height;
-          drag it up or down.
+          A <strong>cant line</strong> lets you change cant or toe partway up the fin — handy for
+          flared tips, curved wings, or twisted hatchet fins. Click <strong>Add cant line</strong>{' '}
+          in the Profile toolbar and drag the pale grey horizontal line to the height where the bend
+          should begin.
         </p>
         <p>
-          Click a line, or pick it in the 3D view&apos;s <strong>Cant and toe at</strong> list, to
-          set its <strong>Cant</strong> (−20° to 20°: it may lean back past upright),{' '}
-          <strong>Toe</strong> and <strong>Transition</strong>. A new line starts at what the blade
-          has there, so adding one changes nothing until you edit it. The blade eases from what it
-          had to the line&apos;s values over the transition zone above the line (15% of the depth by
-          default; adjustable from 2% of the depth up to the next line or the top, and shaded in the
-          profile while the line is selected), with no crease, and holds them above.{' '}
-          <strong>Remove cant line</strong> takes the selected one away. Cant lines keep at least 2%
-          of the depth from each other, the base and the top.
+          Click the line (or pick it under <strong>Cant and toe at</strong> in the 3D toolbar) to
+          set the new <strong>Cant</strong> (−20° to 20°), <strong>Toe</strong> and{' '}
+          <strong>Transition</strong> distance. The shaded band in the Profile view shows how
+          gradually the blade eases into the new angle with zero creases.
         </p>
       </Section>
 
-      <Section id="taper" title="Thickness and flex">
+      <Section id="taper" title="Thickness taper">
         <p>
-          The thickness view shows how thick the fin is at the foil&apos;s thickest point, from the
-          base (bottom) to the tip (top). It stands upright at the fin&apos;s true depth, so it
-          lines up with the profile; thickness runs across, drawn four times wider than true. A
-          straight run that curves in near the tip is the usual shape: that curve is what controls
-          how the tip flexes. The curve is read along the orange thickness path from the base to the
-          tip point — about the fin&apos;s height on an upright fin, and along the sweep on a
-          heavily swept-back or hooked fin so the arm thins smoothly toward its tip. A fuller curve
-          near its end gives a fuller tip, while near the tip point the tip foil shrinks whole so
-          the tip closes cleanly. <strong>Base thickness</strong> scales the whole curve.{' '}
-          <strong>Min thickness</strong>, beside it, sets the thinnest the fin may get (see{' '}
-          <a href="#rules">Minimum thickness</a>); the dashed line shows it.
+          The Thickness pane shows how thick your fin is at its thickest point from base (bottom) to
+          tip (top), exaggerated 4× sideways so small tweaks are easy to see. The curve follows your
+          orange thickness path all the way up the fin — thinning out the top half gives you a
+          livelier, flexier tip, while keeping it fuller adds drive and stiffness.
+        </p>
+        <p>
+          Use <strong>Base thickness</strong> to scale the whole taper uniformly, and{' '}
+          <strong>Min thickness</strong> to set the thinnest allowed edge or tip thickness (shown by
+          the dashed orange line, down to {mm(FIN_MIN_THICKNESS)}).
         </p>
       </Section>
 
-      <Section id="base" title="The tab">
+      <Section id="flex" title="Flex &amp; stiffness">
         <p>
-          The tab is what the fin sits on in the board&apos;s box. Choose it with{' '}
-          <strong>Tab</strong>, beside the 3D view. Each starting fin begins on its usual Futures
-          tab; changing the tab re-places the fin on the new one.
+          Click <strong>Flex / Stiffness</strong> in the top bar to see how your fin will actually
+          bend and twist under surfing loads — and dial in the exact feel you want before you cut or
+          print anything.
+        </p>
+        <HelpFigure
+          src="/images/help/flex-stiffness.png"
+          alt="Flex and stiffness analysis dialog showing a G10 fin deflection heatmap, tip flex and wash-out twist readouts, material selector and thickness tuning controls"
+          caption="Simulate bend and tip twist for your chosen material and weave, then auto-tune the thickness to hit your target stiffness."
+        />
+        <Terms>
+          <Term name="1. Lateral load">
+            Slide between light cruising (7.5 kg), everyday turns (15 kg) and heavy rail carves
+            (25 kg) to test how far the tip deflects and whether it twists into wash-out (smoothly
+            spilling load) or wash-in.
+          </Term>
+          <Term name="2. Target stiffness">
+            Pick how stiff or flexy you want the fin to feel (in kg per 10 mm of tip bend). Not sure
+            what number suits your surfing? Open the built-in{' '}
+            <strong>Surfer weight / power reference chart</strong> right below the slider.
+          </Term>
+          <Term name="3. Material &amp; weave">
+            Choose from real fin materials — G10 fibreglass, woven or UD carbon, linen phenolic,
+            bamboo, honeycomb, polycarbonate, or 3D-printed PLA/PETG/carbon-nylon — and test 90/0°
+            vs 45° weave orientation (or let the app recommend the best angle).
+          </Term>
+          <Term name="4. Auto-tune geometry">
+            Choose whether to adjust the <strong>Whole thickness</strong> or only the{' '}
+            <strong>Tip taper (keep root)</strong>, preview the tuned fin live, and click{' '}
+            <strong>Apply</strong> to update your design in one step (fully undoable).
+          </Term>
+        </Terms>
+      </Section>
+
+      <Section id="base" title="Fin tabs &amp; bases">
+        <p>
+          Pick the fin system you&apos;re building for using the <strong>Tab</strong> dropdown in
+          the 3D controls. Switching tabs automatically repositions your fin onto the new base.
         </p>
         <Terms>
           <Term name={FIN_BASE_LABEL['futures-side']}>
-            The {mm(side.height)}-deep Futures side tab, with cant built into the fin. Like the
-            1/2&quot; tab it has four weight-saving holes through it, {mm(FUTURES_TAB_HOLES.length)}{' '}
-            × {mm(FUTURES_TAB_HOLES.height)} with round ends, centred on its height.
+            The standard {mm(side.height)} deep Futures side tab ({mm(side.length)} ×{' '}
+            {mm(side.thickness)}) with cant built into the fin and four rounded weight-saving holes
+            ({mm(FUTURES_TAB_HOLES.length)} × {mm(FUTURES_TAB_HOLES.height)}).
           </Term>
           <Term name={FIN_BASE_LABEL['futures-centre']}>
-            The {mm(centre.height)}-deep Futures centre tab, for centre and quad-rear fins. Its
-            weight-saving holes sit level with the rear slot.
+            The shallower {mm(centre.height)} deep Futures tab used for centre and quad-rear fins.
           </Term>
           <Term name={FIN_BASE_LABEL['fcs-single']}>
-            A plain {mm(FCS_SINGLE_TAB.length)} × {mm(FCS_SINGLE_TAB.height)} ×{' '}
-            {mm(FCS_SINGLE_TAB.thickness)} block for an FCS 1 style single plug, usual for small
-            canard fins. It drops straight in and a grub screw in the side of the plug holds it, so
-            it has no slot, notch, front-overhang limit or rear clearance. The plug sets the cant
-            (0°, 5° or 9°), so the fin has none: the cant field is greyed out. A fin moved onto it
-            starts centred over the tab, and the tab must stay wholly under the fin&apos;s base.
+            A simple {mm(FCS_SINGLE_TAB.length)} × {mm(FCS_SINGLE_TAB.height)} ×{' '}
+            {mm(FCS_SINGLE_TAB.thickness)} single plug tab for small canards or trailers. Cant is
+            set by the plug in the board, so cant is locked at 0°.
           </Term>
           <Term name={FIN_BASE_LABEL['fcs-1']}>
-            Two {mm(FCS1_BASE.tabLength)} × {mm(FCS1_BASE.height)} × {mm(FCS1_BASE.thickness)} tabs,{' '}
-            {mm(FCS1_BASE.gap)} apart, their lower corners rounded to {mm(FCS1_BASE.cornerRadius)},
-            for the two plugs of an FCS 1 fin. FCS II plugs take FCS 1 fins too. Like the single tab
-            they drop straight in, the plugs set the cant so the fin has none, and both tabs must
-            stay wholly under the fin&apos;s base. FCS fins are aligned from the back: a fin moved
-            onto it starts with its trailing edge {mm(FCS1_BASE.rearBlade)} behind the rear tab, so
-            a bigger fin overhangs further at the front; a fin too short for that comes forward just
-            enough to cover the front tab. The tabs have no grub-screw hole, as on most aftermarket
-            fins.
+            Classic twin tabs ({mm(FCS1_BASE.tabLength)} × {mm(FCS1_BASE.height)} ×{' '}
+            {mm(FCS1_BASE.thickness)}, spaced {mm(FCS1_BASE.gap)} apart with{' '}
+            {mm(FCS1_BASE.cornerRadius)} rounded bottom corners). Fits FCS 1 and FCS II plugs. Cant
+            comes from the plugs, and both tabs must stay tucked under the fin base.
           </Term>
           <Term name={FIN_BASE_LABEL['us-box']}>
-            The head of a longboard&apos;s single-fin box: {mm(US_BOX_HEAD.height)} deep,{' '}
-            {mm(US_BOX_HEAD.thickness)} thick, {mm(US_BOX_HEAD.minLength)}–
-            {mm(US_BOX_HEAD.maxLength)} long. Its front is a nose half the depth, ahead of the
-            leading edge, with the {mm(US_BOX_HEAD.screwRadius * 2)} hole for the box&apos;s 8-32
-            screw drilled down through it; behind the nose a {mm(US_BOX_HEAD.scoopRadius)} radius
-            curve sweeps down to the full depth, and the lower rear corner is rounded. The
-            head&apos;s front follows the fin, {mm(US_BOX_HEAD.noseAhead)} ahead of the leading edge
-            (but never under {mm(US_BOX_HEAD.minLength)} long); its rear end stays put. A fin starts
-            with its trailing edge {mm(US_BOX_HEAD.rearStub)} ahead of that rear end. The position
-            arrows are forward and back only: they slide the blade along the head, back as far as
-            the head&apos;s rear end, forward until the head is {mm(US_BOX_HEAD.maxLength)} long. A
-            symmetric fin centred on the head has no side to slide to, so there are no left and
-            right arrows. No cant, and no toe.
+            Longboard single-fin box head: {mm(US_BOX_HEAD.height)} deep,{' '}
+            {mm(US_BOX_HEAD.thickness)} thick and {mm(US_BOX_HEAD.minLength)}–
+            {mm(US_BOX_HEAD.maxLength)} long, complete with the front 8-32 screw hole (
+            {mm(US_BOX_HEAD.screwRadius * 2)}) and rear pin sweep. Slides forward/back along the
+            base; no cant or toe.
           </Term>
           <Term name={FIN_BASE_LABEL.gbox}>
-            The legacy Gbox fin base, from Gbox&apos;s drawing: one 2 7/8&quot; × 17/32&quot; ×
-            1/4&quot; block ({mm(GBOX_TAB.length)} × {mm(GBOX_TAB.height)} ×{' '}
-            {mm(GBOX_TAB.thickness)}). A 7/8&quot; ({mm(GBOX_TAB.notchRadius * 2)}) hole saw,
-            centred along the tab with its centre 1/8&quot; below the bottom, cuts a notch{' '}
-            {mm(gboxNotchHeight())} (5/16&quot;) up into its underside. The box sets the cant, so
-            the fin has none, and the tab must stay wholly under the fin&apos;s base. A fin moved
-            onto it starts with its trailing edge 13/16&quot; ({mm(GBOX_TAB.rearBlade)}) behind the
-            tab&apos;s rear end, as drawn; a fin too short for that comes forward just enough to
-            cover the tab. Not in the exported files: the two screw grooves in the tab&apos;s side
-            (a 1/8&quot; flat end mill, 1/16&quot; deep, 7/16&quot; long, 3/16&quot; in from each
-            end, 1/4&quot; above the bottom). Cut them after printing or machining.
+            Legacy GBOX base ({mm(GBOX_TAB.length)} × {mm(GBOX_TAB.height)} ×{' '}
+            {mm(GBOX_TAB.thickness)}) with the {mm(GBOX_TAB.notchRadius * 2)} bottom notch (
+            {mm(gboxNotchHeight())} deep). Note: the two small side screw grooves aren&apos;t
+            included in the 3D export — cut those after machining or printing.
           </Term>
           <Term name={FIN_BASE_LABEL.modii}>
-            The Modii click-in fin base: {mm(MODII_TAB.length)} × {mm(MODII_TAB.height)} ×{' '}
-            {mm(MODII_TAB.thickness)}, with the front barrel U-slot, two top-open pockets separated
-            by a 3 mm post, slanted rear wall, three weight-saving through-holes and two opposing{' '}
-            {mm(MODII_TAB.dimpleRadius * 2)} × {mm(MODII_TAB.dimpleDepth)} blind side dimples. Modii
-            fins fit front first, so moving a fin onto it aligns the leading edge with the front of
-            the tab. The box sets the cant, so the fin has none, and the tab must sit wholly under
-            the fin&apos;s base.
+            Click-in Modii base ({mm(MODII_TAB.length)} × {mm(MODII_TAB.height)} ×{' '}
+            {mm(MODII_TAB.thickness)}) with front U-slot, dual pockets, three through-holes and side
+            dimples ({mm(MODII_TAB.dimpleRadius * 2)} × {mm(MODII_TAB.dimpleDepth)}). Aligns from
+            the leading edge; cant is set by the box.
           </Term>
         </Terms>
       </Section>
 
-      <Section id="tab" title="Placing the fin on its tab">
+      <Section id="tab" title="Position, cant &amp; toe">
         <p>
-          Starting fins are rear-aligned: the blade&apos;s trailing edge meets the tab&apos;s rear
-          end. A flat inside face sits flush with the tab; a symmetric foil is centred on it.
+          New fins start rear-aligned on their tab — flat inside faces sit flush with the tab edge,
+          and symmetric foils sit centred. Use the controls under the 3D view (or keyboard
+          shortcuts) to fine-tune placement:
         </p>
         <Terms>
-          <Term name={`${shortcutKeys('fin-nudge-forward')} ${shortcutKeys('fin-nudge-back')}`}>
-            Move the fin forward or back along the tab.
-          </Term>
-          <Term name={`${shortcutKeys('fin-nudge-left')} ${shortcutKeys('fin-nudge-right')}`}>
-            Slide the blade left or right across the tab, as the 3D view from above shows it (nose
-            up the screen) — for a strongly curved inside face that overhangs the tab, slide it back
-            over. On a left fin, left is outboard; on a right fin, right is.
+          <Term
+            name={`Nudge (${shortcutKeys('fin-nudge-forward')} ${shortcutKeys('fin-nudge-back')} ${shortcutKeys('fin-nudge-left')} ${shortcutKeys('fin-nudge-right')})`}
+          >
+            Slide the blade forward, back, left or right on the tab. Helpful if a heavily cambered
+            inside face starts overhanging the tab edge.
           </Term>
           <Term name="Cant">
-            How far the blade leans out from the tab, 0° to {FIN_MAX_CANT}°. Futures builds cant
-            into the fin, not the box. A centre fin has none.
+            Sets how far the blade leans outboard (0° to {FIN_MAX_CANT}°). Used on Futures side and
+            quad-rear fins; locked at 0° on centre fins and plug-canted boxes.
           </Term>
           <Term name="Toe">
-            Turns the blade on its tab, within ±{FIN_MAX_TOE}°, about the centre of the base&apos;s
-            thickest point, to correct a box set at the wrong angle to the stringer: toed in too
-            much, or not enough. The arrows turn it a quarter-degree a click (a little toe makes a
-            big difference), or type the angle. Plus is more toe in: the leading edge turned toward
-            the stringer, on either side, so a left and right pair match.{' '}
-            <strong>View from above</strong> looks down the blade, with a slate line along the tab:
-            the box&apos;s direction to judge it by. A flat inside face turned this way no longer
-            lies exactly along the tab. A centre fin and a fin in a US box sit on the stringer, so
-            they have no toe: the toe controls are greyed out.
+            Twists the blade on its tab (±{FIN_MAX_TOE}°) in quarter-degree clicks — great for
+            correcting a crooked fin box without re-glassing. Positive toe turns the leading edge
+            inward toward the stringer (mirrored automatically for left/right pairs). Hit{' '}
+            <strong>View from above</strong> to sight down the blade against the box centreline.
           </Term>
         </Terms>
       </Section>
 
-      <Section id="analysis" title="Section analysis">
+      <Section id="analysis" title="3D &amp; section analysis">
         <p>
-          <strong>Analysis</strong>, at the top left of the 3D view, turns the fin see-through and
-          cuts it with a section plane, the cut drawn in yellow so it shows from any angle. Rotate,
-          pan and zoom as usual; <strong>Reset view</strong> puts the camera back where it started.
+          Drag to orbit the 3D fin, right-drag to pan, and scroll to zoom. Click{' '}
+          <strong>Analysis</strong> at the top left of the 3D pane to inspect the actual milled
+          surface before you export.
         </p>
+        <HelpFigure
+          src="/images/help/section-analysis.png"
+          alt="3D view in the large pane with Analysis turned on, displaying both vertical and horizontal translucent section planes cutting yellow outlines through the fin with thickness readouts"
+          caption="Turn on Vertical and Horizontal planes in 3D Analysis to check chord length and exact thickness anywhere on the blade."
+        />
         <Terms>
-          <Term name="Vertical">
-            On by default. An upright plane square to the base, moved with the slider along the
-            bottom of the view, which runs the way the fin lies in the starting view. It reads how
-            far back from the leading edge it is, the blade&apos;s height there, and its greatest
-            thickness there, along the bottom of the view.
+          <Term name="Vertical slice">
+            A front-to-back cutting plane controlled by the bottom slider. Reads how far back from
+            the leading edge you are, blade height, and maximum thickness at that station.
           </Term>
-          <Term name="Horizontal">
-            A plane across the blade at a height, moved with the slider up the right edge. It shows
-            the foil at that height and reads the height, the chord and the thickness, along the
-            bottom of the view.
+          <Term name="Horizontal slice">
+            A height-level cutting plane controlled by the right-hand slider. Shows the true foil
+            cross-section along with height, chord and thickness readouts.
           </Term>
-          <Term name="Zebra">
-            Black and white stripes over the blade, to judge how smooth it is, as on a car body
-            under strip lights. Over a smooth face the stripes run on unbroken and bend gently.
-            Where they break or jog sideways, the face has a crease; where they kink, its curve
-            changes suddenly. Turn the fin to move the stripes across a spot you want to check.
+          <Term name="Zebra stripes">
+            Wraps glossy black-and-white reflection bands across the fin — just like checking car
+            bodywork under strip lights. Smooth, flowing stripes mean a fair surface; sharp kinks or
+            broken lines flag a bump or crease.
           </Term>
         </Terms>
         <p>
-          Any of them can be on together. Thicknesses are square to the blade, allowing for cant.
-          The sliders sit on the edges of the view rather than on the planes, so they stay in reach
-          however the fin is turned.
+          You can combine all three at once, and hit <strong>Reset view</strong> anytime to snap the
+          camera back to home.
         </p>
       </Section>
 
-      <Section id="colours" title="What the colours mean">
-        <p>Each colour means one thing, in every view.</p>
+      <Section id="colours" title="Colour key">
+        <p>Colours stay consistent across every view so you always know what you&apos;re grabbing:</p>
         <Terms>
-          <Term name="Cyan">The profile and the outside face; also what is selected or on.</Term>
-          <Term name="Violet">The inside face.</Term>
-          <Term name="Pink">Control sections: their lines.</Term>
+          <Term name="Cyan">Profile outline, outside foil face, and active/selected items.</Term>
+          <Term name="Violet">Inside foil face.</Term>
+          <Term name="Pink">Control section lines.</Term>
           <Term name="Pale grey">Cant lines.</Term>
-          <Term name="Green">The base foil and the tip foil: the sweep&apos;s two lines.</Term>
-          <Term name="Amber">Thickness: the thickness curve and the thickness path.</Term>
-          <Term name="Orange">
-            Limits and warnings: the minimum thickness, the rear clearance, a panel the fin
-            doesn&apos;t fit.
+          <Term name="Green">Base foil and Tip foil sweep lines.</Term>
+          <Term name="Amber / Orange">
+            Thickness curve and thickness path (bright orange also flags limits and warnings like
+            rear clearance or a tight CNC panel).
           </Term>
-          <Term name="Red">A problem that stops export.</Term>
-          <Term name="Slate">Guides, labels, the section planes, and a panel the fin fits.</Term>
+          <Term name="Red">An error that needs fixing before you can export.</Term>
+          <Term name="Slate">Guides, labels, analysis planes, and a CNC panel the fin fits in.</Term>
         </Terms>
       </Section>
 
-      <Section id="rules" title="The rules it keeps">
+      <Section id="rules" title="Built-in guardrails">
         <p>
-          The designer won&apos;t let a drag break these; a point stops where it would. Anything
-          that does break one (an old file, say) shows as a red chip at the right of the status bar;
-          open it for the list.
+          OpenFinShaper stops you from accidentally dragging a fin into an unbuildable shape. If an
+          imported file breaks a rule, a red chip pops up in the bottom-right corner — click it to
+          see what needs fixing.
         </p>
         <Terms>
           <Term name="Front overhang">
-            The leading edge may overhang the front of the tab by at most{' '}
-            {mm(FIN_MAX_FRONT_OVERHANG)}: the box&apos;s grub screw sits there.
+            On Futures tabs, the leading edge can extend at most {mm(FIN_MAX_FRONT_OVERHANG)} past
+            the front of the tab so it clears the grub screw.
           </Term>
           <Term name="Raised rear">
-            A Futures fin is fitted rear first, hooked on the pin at the back of the box, then
-            rocked down — about {deg(rearClearance('side').tilt)} on a side tab,{' '}
-            {deg(rearClearance('centre').tilt)} on a centre tab. Anything behind the tab swings
-            toward the board, so a fin whose base runs past the tab&apos;s rear end needs a raised
-            rear. The dashed orange line behind the tab is the clearance it needs. The raised rear
-            keeps the base&apos;s foil: its underside is as thick as the foil is there, thinning to
-            the minimum where it turns up into the trailing edge. The profile may leave the base
-            steeply at first, as long as the underside then runs further back than that rise. It
-            counts as a raised rear only if it turns up into the trailing edge within the lowest
-            quarter of the fin: higher up, a trailing edge sweeping gently back to a hooked tip is a
-            trailing edge.
+            Futures fins rock in rear-first (about {deg(rearClearance('side').tilt)} on a side tab,{' '}
+            {deg(rearClearance('centre').tilt)} on a centre tab). If your outline runs behind the
+            tab, keep the underside above the dashed orange clearance line so the fin still fits
+            into the box.
           </Term>
           <Term name="Minimum thickness">
-            Nowhere thinner than {mm(FIN_MIN_THICKNESS)} by default — edges and tip included — so
-            the fin is safe to bump into and something a cutter can make. Set it higher, up to{' '}
-            {mm(FIN_MIN_THICKNESS_LIMITS.max)}, in the thickness view&apos;s{' '}
-            <strong>Min thickness</strong> box: it is saved with the fin, and the thickness
-            curve&apos;s tip follows it, as does any of the curve below it. The foil is shaped to
-            the thickness curve less this, and this is added all the way along, so the faces stay
-            curved right to edges that end at the minimum. A sharp bend in the profile — a hooked
-            tip, say — reshapes the blade only near that edge, rather than creasing it right across.
-            Never under {mm(FIN_MIN_THICKNESS)}, enough edge for CAD to read the surface as closed.
-            Exports can thicken it further (see <a href="#export">Export min</a>).
+            No part of the fin goes thinner than {mm(FIN_MIN_THICKNESS)} (configurable up to{' '}
+            {mm(FIN_MIN_THICKNESS_LIMITS.max)} in the Thickness toolbar) so CAD exports stay solid
+            and safe. Exports can optionally thicken edges further (see{' '}
+            <a href="#export">Export min</a>).
           </Term>
-          <Term name="One clean shape">
-            The edges keep rising to a single tip, and the foil&apos;s faces never cross.
+          <Term name="Clean geometry">
+            The leading and trailing edges must rise cleanly to a single tip, and the inside and
+            outside foil faces can never cross over each other.
           </Term>
         </Terms>
       </Section>
 
-      <Section id="files" title="Saving your work">
+      <Section id="files" title="Saving &amp; pairs">
         <p>
-          The fin saves itself in your browser as you work, so a reload or a closed tab doesn&apos;t
-          lose it. <strong>Save</strong> ({shortcutKeys('save')}) writes it as a{' '}
-          <code>.fin.json</code> file to keep or share; <strong>Open…</strong> loads one back. The
-          designer works offline.
+          Your fin autosaves in your browser as you work, so refreshing or closing the tab
+          won&apos;t lose anything — and the whole app works offline. Hit <strong>Save</strong> (
+          {shortcutKeys('save')}) to download a <code>.fin.json</code> project file, and{' '}
+          <strong>Open…</strong> to load one back in.
         </p>
         <p>
-          Save, and each Export, opens a dialog first. Name the file there (the extension is added
-          for you) and choose where it goes. In Chrome and Edge on a computer,{' '}
-          <strong>Choose folder…</strong> picks a folder, which is offered again next time; the
-          browser asks once a visit before the page may write to it, and the dialog warns before it
-          replaces a file of the same name. <strong>Use Downloads</strong> goes back to the
-          browser&apos;s downloads folder. Other browsers, and tablets and phones, save to the
-          downloads folder: to be asked where each time, turn on the browser&apos;s own &ldquo;ask
-          where to save&rdquo; setting. The name you type is offered again until you open or start
-          another fin.
+          In Chrome and Edge on desktop, every Save and Export dialog lets you pick a working folder
+          with <strong>Choose folder…</strong> so files land straight where you want them. Other
+          browsers save to your standard Downloads folder.
         </p>
         <p>
-          For a side, quad-rear or canard fin, tick <strong>Left and right fin</strong> in the
-          Export menu to write a matched pair: each Save or Export then writes two files, the fin
-          and its mirror for the other side (offered as <code>fin-side-left</code> and{' '}
-          <code>fin-side-right</code>
-          ), each named in the dialog. Your browser may ask once to allow more than one download.
-          The choice is remembered on this device.
+          <strong>Exporting left &amp; right pairs:</strong> for side, quad-rear or canard fins,
+          tick <strong>Left and right fin (two files)</strong> at the bottom of the{' '}
+          <strong>Export ▾</strong> menu. Every Save or Export will automatically generate both the
+          left and mirrored right fin (for example <code>fin-side-left</code> and{' '}
+          <code>fin-side-right</code>).
         </p>
       </Section>
 
-      <Section id="panel" title="Fitting in a panel">
+      <Section id="panel" title="CNC panel fit &amp; nesting">
         <p>
-          Fins are machined from panels (G10 and the like), so the panel&apos;s thickness limits the
-          whole fin: blade and tab together. Set the panel&apos;s thickness in{' '}
-          <a href="#settings">File settings</a> and the app checks the fin as it will be exported
-          (at the export minimum), in three dimensions.
+          If you&apos;re CNC-machining fins out of G10 or fibreglass sheets, panel thickness limits
+          both the blade and the tab — especially once cant leans the blade sideways. Set your sheet
+          thickness in <a href="#settings">File settings</a> and OpenFinShaper checks the whole 3D
+          fin automatically.
+        </p>
+        <HelpFigure
+          src="/images/help/panel-fit.png"
+          alt="3D Panel fit view showing a canted fin tilted 5.1 degrees inside a thin rectangular CNC panel outline"
+          caption="Panel fit swings behind the fin so you can see immediately whether blade and tab fit inside your G10 sheet. Click Fit to panel to find the thinnest tilt angle automatically."
+        />
+        <p>
+          Click <strong>Panel fit</strong> in the 3D controls to look edge-on along the sheet: the
+          bounding box turns slate grey when everything fits, or orange if the fin sticks out. Hit{' '}
+          <strong>Fit to panel</strong> to automatically tilt and rotate the fin for the thinnest
+          possible sheet — this only adjusts the machining pose and never alters your fin&apos;s
+          shape.
         </p>
         <p>
-          The status bar says what panel the fin needs, tab included. When that&apos;s more than the
-          panel, an orange chip at its right says so; open it for the details and Fit to panel. A
-          warning only: the fin still exports.
+          <strong>Machining multiple fins from one sheet:</strong> click{' '}
+          <strong>Set up fins in panel</strong> in the top bar. Pick a folder of{' '}
+          <code>.fin.json</code> files (or add the current fin), set your cutter diameter (
+          <strong>2D tool cut width</strong>) and sheet depth, then choose a mode:
         </p>
-        <p>
-          To see it, press <strong>Panel fit</strong> beside the 3D view. The view swings round
-          behind the fin and looks along the panel, all but flat, like a drawing, with the
-          panel&apos;s outline round the whole fin: slate when tab and blade fit inside it, orange
-          when not. You can still orbit; Panel fit again goes back to the view beside the fin.
-        </p>
-        <p>
-          A cambered foil, its inside face curved, can need a thinner panel turned a little in it:{' '}
-          <strong>Panel angle</strong>, in the foil view, turns the fin in the panel, seen from
-          above (±45°), and the Panel fit view turns with it. A foil with a flat inside face already
-          fits best lying straight.
-        </p>
-        <p>
-          Cant leans the blade out from its upright tab, so a canted fin (a Futures side fin, or an
-          FCS fin with a control section that adds cant) sticks out of a panel standing upright.{' '}
-          <strong>Tilt</strong>, in the Panel fit view, leans the panel toward the fin&apos;s
-          outside face (±45°), so it runs diagonally between the tab and the leaning blade; the{' '}
-          <strong>Cant</strong> field beside it lets you work the lean into the panel.{' '}
-          <strong>Fit to panel</strong>, in the foil view or the Panel fit view, turns and tilts the
-          fin together to fit the thinnest panel, as one undo step. The angle and tilt are only a
-          check, saved with the fin: the fin and its STEP and STL files don&apos;t change.
-        </p>
-        <p>
-          To nest several fins onto one G10 sheet for CNC machining, click{' '}
-          <strong>Set up fins in panel</strong> in the header. Choose a folder of{' '}
-          <code>.fin.json</code> files, set the <strong>2D tool cut width</strong> and panel
-          dimensions, and pick either <strong>Calculate panel size from fin collection</strong> or{' '}
-          <strong>Recommend fin collection to fill panel</strong> (with either{' '}
-          <strong>All pairs</strong> for strictly matched left/right pairs, or{' '}
-          <strong>Pairs + odd fins</strong> to pack matched pairs first and fill leftover pockets
-          with individual fins to maximise material use). Each fin is placed in its optimal 3D
-          tilt/angle pose with interlocking 2D polygon nesting, any fin too thick for the panel
-          depth triggers a warning, and the resulting layout can be saved as{' '}
-          <code>.finpanel.json</code> or exported as a multi-solid <code>.step</code> file with
-          every fin positioned inside the panel thickness.
-        </p>
+        <HelpFigure
+          src="/images/help/panel-setup.png"
+          alt="Set up fins in panel dialog showing four nested surfboard fins tightly arranged inside a 339 by 225 by 10 mm panel with Export STEP button"
+          caption="Load a folder of fins to calculate the smallest sheet you need, or fill an existing sheet with matched pairs — then export one CNC-ready multi-solid STEP file."
+        />
+        <Terms>
+          <Term name="Calculate panel size">
+            Finds the smallest sheet dimensions needed to cut your chosen fin collection.
+          </Term>
+          <Term name="Recommend fins to fill panel">
+            Enter the size of a sheet you already have on hand and let OpenFinShaper pack it full of
+            matched left/right pairs (<strong>All pairs</strong>) or pairs plus single fillers (
+            <strong>Pairs + odd fins</strong>) to minimise waste.
+          </Term>
+          <Term name="Export STEP">
+            Writes a single multi-solid <code>.step</code> file with every fin already tilted and
+            positioned inside the sheet thickness (Z = 0 to panel depth), ready for Fusion 360 or
+            your CAM package. You can also save the layout as a <code>.finpanel.json</code> file.
+          </Term>
+        </Terms>
       </Section>
 
-      <Section id="import" title="Importing drawings">
+      <Section id="import" title="Importing drawings &amp; ghosts">
         <p>
-          <strong>Open…</strong> also has <strong>Import vector outline</strong> and{' '}
-          <strong>Import vector foil</strong>, for SVG and EPS files. After you pick a file, say
-          whether it faces left or right: a right-facing drawing is flipped, so the leading edge
-          ends up on the left as in the views. Every point and handle in the file comes in, ready to
-          edit, and Undo takes it back. If a file holds several shapes, the largest is used.
+          Already have a template drawn in Illustrator, Inkscape or another CAD app? Open the{' '}
+          <strong>Open…</strong> menu to import shapes directly, or drop a ghost image behind the
+          canvas to trace by eye.
         </p>
         <Terms>
-          <Term name="Profile from a fin">
-            <strong>Import profile from fin…</strong> takes the profile from another fin&apos;s{' '}
-            <code>.fin.json</code> file, exactly as drawn, for a set of fins that share a shape: a
-            centre fin&apos;s profile for the side fins, say. Only the profile changes. This
-            fin&apos;s tab, foils, thickness and side stay as they are, and the profile is placed on
-            this fin&apos;s tab, the views re-fitting to it. Then size it with{' '}
-            <a href="#outline">Scale</a>: the side fins of a thruster are usually bigger than the
-            centre. If it is too big or small for this tab, the status bar says so until Scale puts
-            it right. Undo takes it back.
+          <Term name="Ghost reference">
+            Click the little ghost icon at the top left of the Profile or Foil view to load a
+            semi-transparent SVG or image behind your fin. Right-drag anywhere to move it, drag the
+            corner dot to scale it, and click <strong>×</strong> when you&apos;re done. Ghosts are
+            purely visual and never get saved or exported.
           </Term>
-          <Term name="Outline">
-            Replaces the profile, placed on the current tab, at the drawing&apos;s own size, and the
-            views re-fit to it. Then size it with <a href="#outline">Scale</a> in the profile view,
-            by eye or against a ghost of the drawing. A drawing too big or small for the tab still
-            comes in: the status bar says what is wrong, and export waits until scaling puts it
-            right. Draw it closed along the base, or open with both ends at the bottom. A drawing
-            that isn&apos;t a fin profile, such as one whose leading edge turns back down, is
-            refused, and the dialog says why.
+          <Term name="Import vector outline / foil">
+            Loads SVG or uncompressed EPS curves directly as editable points and handles. Just tell
+            the dialog whether your drawing faces left or right and OpenFinShaper flips it if
+            needed. Resize an imported outline to fit your tab using the{' '}
+            <a href="#outline">Scale tool</a>.
           </Term>
-          <Term name="Foil">
-            Replaces the base foil. A closed shape is cut at its leading and trailing edges into two
-            faces, the upper one the outside, and turned level if it was drawn at an angle. An open
-            line becomes the outside face over a flat inside. A centre fin takes the upper face,
-            mirrored. Only the shape counts: the size comes from the profile and the thickness
-            curve.
-          </Term>
-          <Term name="Ghost">
-            The ghost icon at the top left of the profile and foil views brings in a drawing as a
-            half-transparent reference to trace over. Right-drag anywhere in the view to move it (or
-            drag the dot at its centre, on a tablet), and drag the dot at its corner to scale it;
-            the × beside the icon removes it. A ghost is not part of the fin: it isn&apos;t saved
-            and isn&apos;t exported.
+          <Term name="Import profile from fin…">
+            Copies just the outline from another <code>.fin.json</code> file while keeping your
+            current tab, foils, cant and thickness — handy for turning a centre fin template into
+            matching side fins.
           </Term>
         </Terms>
-        <p>An EPS must be saved uncompressed, with any text converted to outlines.</p>
       </Section>
 
       <Section id="settings" title="File settings">
         <p>
-          The gear button at the right of the top bar opens File settings. Changes apply straight
-          away and are remembered in this browser.
+          Click the gear icon in the top right to open <strong>File settings</strong>. Changes take
+          effect immediately and stay remembered in your browser (panel thickness is also saved
+          inside each fin file).
         </p>
         <Terms>
-          <Term name="Units">
-            Millimetres, or inches shown to the nearest 1/16, 1/8, 1/4 or 1/2 inch. Fields show
-            decimal inches; you can type fractions such as 3/8 or 1 1/4. Exported files are always
-            in millimetres.
+          <Term name="Units &amp; grid">
+            Switch between millimetres and fractional inches (down to 1/16&quot; — you can type
+            fractions like <code>3/8</code> or <code>1 1/4</code> directly into any box). Exports
+            are always written in millimetres. Set the profile grid to <strong>Auto</strong> or lock
+            it to a fixed spacing.
           </Term>
-          <Term name="Grid">
-            The profile view&apos;s grid: Auto (it follows the zoom), or 1, 5 or 10 mm, or 1/8, 1/4,
-            1/2 or 1 inch. Zoomed far out, a fixed grid draws every second or fourth line rather
-            than a solid block, still on multiples of its size. Changing the units sets it back to
-            Auto.
+          <Term name="Panel thickness">
+            Your CNC sheet thickness (leave blank if you&apos;re not checking{' '}
+            <a href="#panel">Panel fit</a>).
           </Term>
-          <Term name="Panel">
-            The thickness of the panel the fin is machined from, saved with the fin (empty for none;
-            see <a href="#panel">Fitting in a panel</a>).
-          </Term>
-          <Term name="Export">
-            The export minimum thickness (see <a href="#export">Export min</a>).
-          </Term>
-          <Term name="Export core">
-            The laminate thickness per face, which faces it goes on, and whether it wraps the tab:
-            what Export core… starts from (see <a href="#export">Core</a>).
+          <Term name="Export min &amp; core defaults">
+            Sets your preferred edge thickness for exports and default laminate thickness for{' '}
+            <a href="#export">Core exports</a>.
           </Term>
         </Terms>
       </Section>
 
-      <Section id="export" title="Exporting for CNC and printing">
+      <Section id="export" title="Exporting for CNC &amp; 3D print">
         <p>
-          <strong>Export</strong>, at the right of the top bar, opens a menu: STEP for CNC, STL for
-          3D printing, a core to laminate over, or the profile as an SVG drawing.
+          Hit the bright <strong>Export ▾</strong> button in the top bar whenever you&apos;re ready to
+          build. Everything is generated right on your computer — your fin files are never uploaded
+          to a server.
         </p>
         <Terms>
+          <Term name="STEP for CNC">
+            True smooth NURBS surfaces in millimetres. The blade and tab export as two clean solids
+            meeting at the base — just run Combine / Join in Fusion 360 (or your CAM software)
+            before toolpathing.
+          </Term>
+          <Term name="STL for 3D printing">
+            A high-resolution triangle mesh in millimetres, ready to drop straight into OrcaSlicer,
+            PrusaSlicer, Bambu Studio or Cura.
+          </Term>
+          <Term name="Core to laminate over…">
+            Going to 3D-print a core and vacuum-bag fibreglass or unidirectional carbon over it?
+            Choose <strong>Core to laminate over…</strong> and enter your laminate thickness per
+            face (one ply of 200 gsm uni carbon is roughly 0.20–0.25 mm) plus which faces
+            you&apos;re skinning (outside, inside or both). OpenFinShaper shrinks those faces inward
+            so the finished laminated fin lands right on your target thickness, and exports a{' '}
+            <code>-core</code> STEP or STL file. Tick <strong>Include the tab</strong> if
+            you&apos;re wrapping laminate down over the base so the tab still slides into the box.
+          </Term>
           <Term name="Export min">
-            The thinnest the exported fin gets, set in <a href="#settings">File settings</a>:{' '}
-            {mm(FIN_EXPORT_MIN_THICKNESS.default)} by default, from{' '}
-            {mm(FIN_EXPORT_MIN_THICKNESS.min)} to {mm(FIN_EXPORT_MIN_THICKNESS.max)}. STEP, STL and
-            core exports thicken the edges and tip to at least this in the file, the thickest point
-            staying on your thickness curve; the design itself keeps its own minimum (see{' '}
-            <a href="#rules">Minimum thickness</a>), so you can see the fin as it will be once
-            sharpened. Never under the fin&apos;s own minimum. Some 3D printing materials can&apos;t
-            hold a wall under 1 mm; for a CNC file with the edges as designed, set it to{' '}
-            {mm(FIN_MIN_THICKNESS)}. Remembered on this device.
-          </Term>
-          <Term name="STEP">
-            For CNC. True curved surfaces, in millimetres: the blade and the tab as two solids that
-            meet on the tab top. In Fusion 360 or similar, Combine / Join them into one body before
-            machining. Within 0.05 mm of the design, except the last millimetre or two under the
-            tip. The surface stays smooth across corners in the profile: only the edge has the
-            corner.
-          </Term>
-          <Term name="STL">
-            For 3D printing. A fine triangle mesh in millimetres, the unit slicers assume.
-          </Term>
-          <Term name="Core (for laminating)">
-            For a printed fin that gets laminate vacuum-bagged onto it, such as unidirectional
-            carbon to stiffen the base so it doesn&apos;t snap under load. Export core… asks for the
-            laminate&apos;s thickness per face (one ply of 200 gsm uni is about 0.20–0.25 mm; add
-            plies up) and which faces it goes on: outside, inside or both. The blade is made thinner
-            by that much on those faces, so with the laminate on it matches your design, and
-            exported as STEP or STL in files ending <code>-core</code>. It never goes under the
-            Export min. A laminated face is always thinned by the full laminate, edges included, so
-            a flat inside face stays flat and flush with a wrapped tab. Near the edges, where the
-            blade is already close to the minimum, the face with less laminate is left thicker to
-            make it up (the bare face if only one is laminated; half each if both are equally), so
-            the edges come out a little thicker on that side once laminated. The tab is unchanged
-            unless you tick Include the tab: then the laminate wraps over the base, where the fin
-            leaves the box (a likely snap point in PLA and similar), and the tab&apos;s laminated
-            faces are thinned by the same amount so it still fits the box. That suits a flat inside
-            face, which runs straight on into the tab; the outside usually meets the tab at too
-            sharp a step for laminate to follow.
+            Set in <a href="#settings">File settings</a> ({mm(FIN_EXPORT_MIN_THICKNESS.default)} by
+            default, adjustable from {mm(FIN_EXPORT_MIN_THICKNESS.min)} to{' '}
+            {mm(FIN_EXPORT_MIN_THICKNESS.max)}). Thickens thin edges and tips only in the exported
+            file — great for 3D printers that struggle with razor-thin trailing edges. For CNC work
+            where you want exact designed edges, lower it to {mm(FIN_MIN_THICKNESS)}.
           </Term>
           <Term name="Profile as SVG">
-            The profile alone, as a drawing at full size in millimetres, the front on the left and
-            the base closing the shape along the bottom, for a drawing program or another shaper.
-            One file, which a left and a right fin share. Every point and handle is kept, so{' '}
-            <a href="#import">Import vector outline</a> (facing left) brings back the same profile;
-            for your own fins, Import profile from fin is quicker.
+            Exports a true-size 2D outline drawing in millimetres (leading edge on the left) for
+            laser cutting, templates or vector editors.
           </Term>
         </Terms>
         <p>
-          STEP, STL and core exports are unavailable while the fin has a problem; the status bar
-          lists it. The profile can always be exported.
-        </p>
-        <p>
-          Exported files are made on your device; nothing is uploaded. Each names OpenFinShaper as
-          the program that made it, in the STEP file&apos;s header and the STL file&apos;s 80-byte
-          title. See <Link to="/privacy">Privacy</Link> for what the site itself measures.
+          If a red warning is showing in the status bar, fix that issue first to unlock 3D exports
+          (SVG profiles can always be exported). Curious about what analytics the site collects? See{' '}
+          <Link to="/privacy">Privacy</Link>.
         </p>
       </Section>
     </DocsPage>
