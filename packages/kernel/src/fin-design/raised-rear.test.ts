@@ -28,7 +28,7 @@ import { FIN_MIN_THICKNESS, FIN_POSITIONS } from './fin-design';
 import { FIN_RAISED_REAR_MAX } from './raised-rear';
 import { sliceMesh } from './mesh-slice';
 import { defaultFinDesign, defaultKeel, defaultTwinFin } from './fin-defaults';
-import { FIN_MESH_FINE, finMesh } from './fin-mesh';
+import { FIN_MESH_FINE, FIN_MESH_PREVIEW, finMesh } from './fin-mesh';
 import { bladeSection, chordAt, cosineStations, findRaisedRear, prepareBlade } from './blade';
 import { BLADE_CI_TOLERANCE, bladeSurfaceDeviation, fitBladeSurface } from './blade-surface';
 import { splineExtremes } from './curve-shape';
@@ -696,14 +696,36 @@ describe('foilOverhang: tapering a raised rear overhang down to trailing-edge th
       expect(apex.x).toBeCloseTo(rear.cornerX, 2);
       expect(apex.y).toBeCloseTo(rear.cornerZ, 2);
 
-      // No overshoot past the outline along the underside or right above the apex.
-      for (let k = 1; k <= 24; k++) {
-        const s = (k / 20) * sCorner;
+      // No overshoot or straightening anywhere along the underside OR the entire trailing edge up to sTip.
+      for (let k = 1; k <= 80; k++) {
+        const s = (k / 80) * sb.sTip;
         const p = sb.point(s, 1);
         const h = Math.min(b.depth - 1e-4, Math.max(1e-4, p.y));
         const expectedX = chordAt(b, h).trailing;
-        expect(Math.abs(p.x - expectedX)).toBeLessThan(0.025); // < 0.25 mm everywhere
+        expect(
+          Math.abs(p.x - expectedX),
+          `s=${s.toFixed(3)} sCorner=${sCorner.toFixed(3)} h=${h.toFixed(3)} px=${p.x.toFixed(4)} exp=${expectedX.toFixed(4)}`,
+        ).toBeLessThan(0.025); // < 0.25 mm everywhere
       }
+      // Also inspect preview mesh trailing-edge silhouette (cant=0 projection vs outline).
+      const dFlatCant = { ...d, cant: 0 };
+      const m = finMesh(dFlatCant, FIN_MESH_PREVIEW).blade;
+      const pos = m.positions;
+      let maxErr = 0;
+      let worst = '';
+      for (let i = 0; i < pos.length; i += 3) {
+        const vx = pos[i]!;
+        const vz = pos[i + 2]!;
+        if (vz > 0.05 && vz < b.depth - 0.05) {
+          const ch = chordAt(b, vz);
+          const err = ch.trailing - vx; // > 0 means vertex sticks PAST trailing edge!
+          if (err > maxErr) {
+            maxErr = err;
+            worst = `vx=${vx.toFixed(3)} vz=${vz.toFixed(3)} tr=${ch.trailing.toFixed(3)} err=${err.toFixed(4)}`;
+          }
+        }
+      }
+      expect(maxErr, worst).toBeLessThan(0.03);
     }
   });
 });

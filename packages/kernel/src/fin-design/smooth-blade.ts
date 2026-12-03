@@ -392,18 +392,64 @@ const layoutAbout = (
     leftFn = pinned(left, (t) => foilWarp(t, sTip, fL), extremes, rows, sTip);
     rightFn = pinned(right, (t) => foilWarp(t, sTip, fR), extremes, rows, sTip);
   }
-  const sides: Sides = {
-    bottom: (t) => acrossBase(f.base, t),
-    top: (t) => alongPath(f.tipEdge, lo + (hi - lo) * t),
-    left: leftFn,
-    right: rightFn,
-  };
-  const g = winslowGrid(sides, rows, cols, initial);
+  const w = cols + 1;
+  let g: Grid;
+  if (rear && cornerRow > 0) {
+    // Solve Winslow's elliptic grid strictly on the upper blade (cornerRow..rows) with the
+    // straight horizontal chord at cornerRow as its bottom boundary. By the harmonic maximum
+    // principle the upper grid never folds or bulges outside a concave trailing edge, while
+    // rows 0..cornerRow fill the overhang with exact level chords.
+    const sCorner = cornerRow / rows;
+    const upperRows = rows - cornerRow;
+    const cLeft = leftFn(sCorner);
+    const cRight = rightFn(sCorner);
+    const upperSides: Sides = {
+      bottom: (t) => ({
+        x: cLeft.x + (cRight.x - cLeft.x) * t,
+        y: cLeft.y + (cRight.y - cLeft.y) * t,
+      }),
+      top: (t) => alongPath(f.tipEdge, lo + (hi - lo) * t),
+      left: (t) => leftFn(sCorner + (1 - sCorner) * t),
+      right: (t) => rightFn(sCorner + (1 - sCorner) * t),
+    };
+    const upperInit =
+      initial && initial.rows === rows && initial.cols === cols
+        ? {
+            rows: upperRows,
+            cols,
+            x: initial.x.subarray(cornerRow * w),
+            y: initial.y.subarray(cornerRow * w),
+          }
+        : undefined;
+    const gu = winslowGrid(upperSides, upperRows, cols, upperInit);
+    const gx = new Float64Array((rows + 1) * w);
+    const gy = new Float64Array((rows + 1) * w);
+    for (let i = 0; i <= cornerRow; i++) {
+      const s = i / rows;
+      const lp = leftFn(s);
+      const rp = rightFn(s);
+      for (let j = 0; j <= cols; j++) {
+        const u = j / cols;
+        gx[i * w + j] = lp.x + (rp.x - lp.x) * u;
+        gy[i * w + j] = lp.y + (rp.y - lp.y) * u;
+      }
+    }
+    gx.set(gu.x, cornerRow * w);
+    gy.set(gu.y, cornerRow * w);
+    g = { rows, cols, x: gx, y: gy };
+  } else {
+    const sides: Sides = {
+      bottom: (t) => acrossBase(f.base, t),
+      top: (t) => alongPath(f.tipEdge, lo + (hi - lo) * t),
+      left: leftFn,
+      right: rightFn,
+    };
+    g = winslowGrid(sides, rows, cols, initial);
+  }
   const grid: Grid = { rows, cols, x: g.x.slice(), y: g.y.slice() };
   // The tip line's row made exactly straight: its points moved square to where they lie by
   // length along it, the move eased out over the rows either side, flat at the row and
   // at both ends, so the layout stays smooth through it.
-  const w = cols + 1;
   const base = tipRow * w;
   const run = new Float64Array(w);
   for (let j = 1; j <= cols; j++) {
@@ -419,43 +465,14 @@ const layoutAbout = (
     moveX[j] = f.tipStart.x + (f.tipEnd.x - f.tipStart.x) * t - g.x[base + j]!;
     moveZ[j] = f.tipStart.y + (f.tipEnd.y - f.tipStart.y) * t - g.y[base + j]!;
   }
-  for (let i = 1; i < rows; i++) {
-    const b = smootherstep(i <= tipRow ? i / tipRow : (rows - i) / (rows - tipRow));
+  const minRow = rear && cornerRow > 0 ? cornerRow : 0;
+  for (let i = minRow + 1; i < rows; i++) {
+    const b = smootherstep(
+      i <= tipRow ? (i - minRow) / (tipRow - minRow) : (rows - i) / (rows - tipRow),
+    );
     for (let j = 1; j < cols; j++) {
       g.x[i * w + j] = g.x[i * w + j]! + moveX[j]! * b;
       g.y[i * w + j] = g.y[i * w + j]! + moveZ[j]! * b;
-    }
-  }
-  // When foiling a raised rear overhang, keep rows 1..cornerRow level and uniformly spaced
-  // across the chord so horizontal cuts through the overhang never dip concave, easing out
-  // smoothly above cornerRow so the transition into the upper blade stays crease-free.
-  if (rear && cornerRow > 0) {
-    const cMoveX = new Float64Array(w);
-    const cMoveZ = new Float64Array(w);
-    for (let i = 1; i <= cornerRow; i++) {
-      const lx = g.x[i * w]!;
-      const lz = g.y[i * w]!;
-      const rx = g.x[i * w + cols]!;
-      const rz = g.y[i * w + cols]!;
-      for (let j = 1; j < cols; j++) {
-        const u = j / cols;
-        const tx = lx + (rx - lx) * u;
-        const tz = lz + (rz - lz) * u;
-        if (i === cornerRow) {
-          cMoveX[j] = tx - g.x[i * w + j]!;
-          cMoveZ[j] = tz - g.y[i * w + j]!;
-        }
-        g.x[i * w + j] = tx;
-        g.y[i * w + j] = tz;
-      }
-    }
-    const easeRows = Math.min(tipRow - cornerRow, Math.max(8, cornerRow));
-    for (let i = cornerRow + 1; i < cornerRow + easeRows; i++) {
-      const b = 1 - smootherstep((i - cornerRow) / easeRows);
-      for (let j = 1; j < cols; j++) {
-        g.x[i * w + j] = g.x[i * w + j]! + cMoveX[j]! * b;
-        g.y[i * w + j] = g.y[i * w + j]! + cMoveZ[j]! * b;
-      }
     }
   }
   // For a foiled overhang, split the bicubic spline at cornerRow: rows 0..cornerRow read the
