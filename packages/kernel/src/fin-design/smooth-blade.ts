@@ -324,11 +324,62 @@ const layoutAbout = (
   // a smooth warp putting that row at the tip line's end.
   const tipRow = Math.min(rows - 4, Math.max(8, Math.round(((fL + fR) / 2) * rows)));
   const sTip = tipRow / rows;
+  const leftFn = pinned(left, (t) => foilWarp(t, sTip, fL), extremes, rows, sTip);
+  const rear = d.foilOverhang ? findRaisedRear(d.outline) : null;
+  let rightFn: (t: number) => P2;
+  let cornerRow = 0;
+  if (rear) {
+    // Height-match the overhang underside to the leading edge so rows across the overhang
+    // stay level instead of slanting diagonally down into the tab rear (which scooped out
+    // the back half of horizontal cuts).
+    const rTotal = right.cum[right.pts.length - 1]! || 1;
+    let bestD = Infinity;
+    let fRCorner = 0;
+    for (let i = 0; i < right.pts.length; i++) {
+      const p = right.pts[i]!;
+      const dd = Math.hypot(p.x - rear.cornerX, p.y - rear.cornerZ);
+      if (dd < bestD) {
+        bestD = dd;
+        fRCorner = right.cum[i]! / rTotal;
+      }
+    }
+    let loC = 0;
+    let hiC = sTip;
+    for (let k = 0; k < 40; k++) {
+      const mid = (loC + hiC) / 2;
+      if (leftFn(mid).y < rear.cornerZ) loC = mid;
+      else hiC = mid;
+    }
+    cornerRow = Math.min(tipRow - 4, Math.max(2, Math.round(((loC + hiC) / 2) * rows)));
+    const sCorner = cornerRow / rows;
+    const uTip = (sTip - sCorner) / (1 - sCorner);
+    const fRUpper = (fR - fRCorner) / Math.max(1e-6, 1 - fRCorner);
+    const rightWarp = (t: number): number => {
+      if (t <= 0) return 0;
+      if (t >= 1) return 1;
+      if (t <= sCorner) {
+        const zTarget = leftFn(t).y;
+        let lo = 0;
+        let hi = fRCorner;
+        for (let k = 0; k < 36; k++) {
+          const mid = (lo + hi) / 2;
+          if (alongPath(right, mid).y < zTarget) lo = mid;
+          else hi = mid;
+        }
+        return (lo + hi) / 2;
+      }
+      const u = (t - sCorner) / (1 - sCorner);
+      return fRCorner + (1 - fRCorner) * foilWarp(u, uTip, fRUpper);
+    };
+    rightFn = (t) => alongPath(right, rightWarp(t));
+  } else {
+    rightFn = pinned(right, (t) => foilWarp(t, sTip, fR), extremes, rows, sTip);
+  }
   const sides: Sides = {
     bottom: (t) => acrossBase(f.base, t),
     top: (t) => alongPath(f.tipEdge, lo + (hi - lo) * t),
-    left: pinned(left, (t) => foilWarp(t, sTip, fL), extremes, rows, sTip),
-    right: pinned(right, (t) => foilWarp(t, sTip, fR), extremes, rows, sTip),
+    left: leftFn,
+    right: rightFn,
   };
   const g = winslowGrid(sides, rows, cols, initial);
   const grid: Grid = { rows, cols, x: g.x.slice(), y: g.y.slice() };
@@ -356,6 +407,38 @@ const layoutAbout = (
     for (let j = 1; j < cols; j++) {
       g.x[i * w + j] = g.x[i * w + j]! + moveX[j]! * b;
       g.y[i * w + j] = g.y[i * w + j]! + moveZ[j]! * b;
+    }
+  }
+  // When foiling a raised rear overhang, keep rows 1..cornerRow level and uniformly spaced
+  // across the chord so horizontal cuts through the overhang never dip concave, easing out
+  // smoothly above cornerRow so the transition into the upper blade stays crease-free.
+  if (rear && cornerRow > 0) {
+    const cMoveX = new Float64Array(w);
+    const cMoveZ = new Float64Array(w);
+    for (let i = 1; i <= cornerRow; i++) {
+      const lx = g.x[i * w]!;
+      const lz = g.y[i * w]!;
+      const rx = g.x[i * w + cols]!;
+      const rz = g.y[i * w + cols]!;
+      for (let j = 1; j < cols; j++) {
+        const u = j / cols;
+        const tx = lx + (rx - lx) * u;
+        const tz = lz + (rz - lz) * u;
+        if (i === cornerRow) {
+          cMoveX[j] = tx - g.x[i * w + j]!;
+          cMoveZ[j] = tz - g.y[i * w + j]!;
+        }
+        g.x[i * w + j] = tx;
+        g.y[i * w + j] = tz;
+      }
+    }
+    const easeRows = Math.min(tipRow - cornerRow, Math.max(8, cornerRow * 2));
+    for (let i = cornerRow + 1; i < cornerRow + easeRows; i++) {
+      const b = 1 - smootherstep((i - cornerRow) / easeRows);
+      for (let j = 1; j < cols; j++) {
+        g.x[i * w + j] = g.x[i * w + j]! + cMoveX[j]! * b;
+        g.y[i * w + j] = g.y[i * w + j]! + cMoveZ[j]! * b;
+      }
     }
   }
   const x = spline2(g.x, rows, cols);
@@ -403,9 +486,22 @@ const layoutAbout = (
     }
   }
   // Not at a flat raised rear: its base row is meant to step where the underside begins.
+  // And for a foiled overhang, keep rows 1..cornerRow at their exact uniform chord fraction
+  // so vertical smoothing doesn't pull along back toward the trailing edge.
   if (!d.foilOverhang && findRaisedRear(d.outline)) {
     for (let i = 1; i < ALONG_BASE; i++) {
       const b = smootherstep(i / ALONG_BASE);
+      for (let j = 1; j < cols; j++) {
+        along[i * w + j] = raw[i * w + j]! + (along[i * w + j]! - raw[i * w + j]!) * b;
+      }
+    }
+  } else if (rear && cornerRow > 0) {
+    const easeAlong = Math.min(tipRow - cornerRow, ALONG_EASE);
+    for (let i = 1; i <= cornerRow; i++) {
+      for (let j = 1; j < cols; j++) along[i * w + j] = raw[i * w + j]!;
+    }
+    for (let i = cornerRow + 1; i < cornerRow + easeAlong; i++) {
+      const b = smootherstep((i - cornerRow) / easeAlong);
       for (let j = 1; j < cols; j++) {
         along[i * w + j] = raw[i * w + j]! + (along[i * w + j]! - raw[i * w + j]!) * b;
       }
@@ -856,9 +952,19 @@ export const smoothBladeOf = (b: PreparedBlade): SmoothBlade => {
   const base = endFoil(d.section);
   const tip = endFoil(tipFoilOf(d));
   const m = b.minThickness;
+  const useLinearWarp = Boolean(map.belowPath);
   const read = (f: EndFoil, along: number, p: number): [number, number] => {
     if (!(f.thickness > 0)) return [0, 0];
-    const [o, n] = sectionShapeAt(f.sec, foilWarp(along, p, f.at));
+    const uFoil = useLinearWarp
+      ? along <= 0
+        ? 0
+        : along >= 1
+          ? 1
+          : along <= p
+            ? (along / p) * f.at
+            : f.at + ((along - p) / (1 - p)) * (1 - f.at)
+      : foilWarp(along, p, f.at);
+    const [o, n] = sectionShapeAt(f.sec, uFoil);
     return [o / f.thickness, n / f.thickness];
   };
   /**

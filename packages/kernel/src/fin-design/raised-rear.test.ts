@@ -35,6 +35,7 @@ import { splineExtremes } from './curve-shape';
 import type { FinDesign } from './fin-design';
 import { finReadouts } from './fin-readouts';
 import { validateFinDesign } from './fin-rules';
+import { splitFoil } from './split-foil';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -638,5 +639,35 @@ describe('foilOverhang: tapering a raised rear overhang down to trailing-edge th
     }
     expect(flipped).toBe(0);
     expect([...count.values()].every((n) => n === 2)).toBe(true);
+  });
+
+  it('never introduces concave dips behind the thickest point across the overhang', () => {
+    const cases: FinDesign[] = [
+      foiled,
+      { ...defaultTwinFin('left'), section: splitFoil(100, 0.8 / 11.7), foilOverhang: true },
+      { ...defaultKeel('left'), section: splitFoil(100, 0.8 / 15.0), foilOverhang: true },
+    ];
+    const sts = Array.from({ length: 41 }, (_, i) => i / 40);
+    for (const d of cases) {
+      const rear = findRaisedRear(d.outline)!;
+      const b = prepareBlade(d);
+      for (const frac of [0.15, 0.4, 0.65, 0.9, 1.05]) {
+        const sec = bladeSection(b, rear.cornerZ * frac, sts);
+        const ys = sec.outside.map((p) => p.y * b.outward);
+        const xs = sec.outside.map((p) => p.x);
+        let peakI = 0;
+        for (let i = 1; i < ys.length; i++) if (ys[i]! > ys[peakI]!) peakI = i;
+        const xP = xs[peakI]!;
+        const yP = ys[peakI]!;
+        const xT = xs[ys.length - 1]!;
+        const yT = ys[ys.length - 1]!;
+        for (let i = peakI + 1; i < ys.length - 1; i++) {
+          const t = (xs[i]! - xP) / (xT - xP);
+          const lineY = yP + (yT - yP) * t;
+          // Outside surface behind the peak stays on or above the chord to the trailing edge (no concave).
+          expect(ys[i]!).toBeGreaterThanOrEqual(lineY - 0.002);
+        }
+      }
+    }
   });
 });
