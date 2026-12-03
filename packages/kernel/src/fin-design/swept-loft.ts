@@ -240,8 +240,10 @@ export const sweepFrame = (d: FinDesign): SweepFrame => {
   const pts = s.pts;
   const [iS, iE] = tipLineIndices(d, s);
   const last = pts.length - 1;
-  // A raised rear's underside belongs to the base: the trailing edge starts at its corner.
-  const rear = findRaisedRear(d.outline);
+  // A raised rear's underside belongs to the base unless foilOverhang is enabled,
+  // in which case the base ends flat at the tab rear and the underside is foiled as
+  // part of the trailing edge.
+  const rear = d.foilOverhang ? null : findRaisedRear(d.outline);
   let iC = last;
   if (rear) {
     let best = Infinity;

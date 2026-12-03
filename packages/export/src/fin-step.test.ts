@@ -67,6 +67,7 @@ const raisedRear = (): FinDesign => {
 const designs: [string, FinDesign][] = [
   ['side', defaultFinDesign('side', 'right')],
   ['side with a raised rear', raisedRear()],
+  ['side with a foiled raised rear', { ...raisedRear(), foilOverhang: true }],
   ['left side, 20° cant', { ...defaultFinDesign('side', 'left'), cant: 20 }],
   ['quad rear', defaultFinDesign('quad-rear', 'right')],
   ['centre', defaultFinDesign('centre')],

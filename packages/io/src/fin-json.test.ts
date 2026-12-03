@@ -348,6 +348,17 @@ describe('.fin.json versions', () => {
   it('reads a version 1 file as a fin with no slices', () => {
     expect(readFinJson(writeFinJson(defaultFinDesign('side', 'left'))).design.slices).toEqual([]);
   });
+
+  it('round-trips foilOverhang and rejects non-boolean values', () => {
+    const base = defaultFinDesign('side', 'left');
+    expect('foilOverhang' in JSON.parse(writeFinJson(base))).toBe(false);
+    const back = readFinJson(writeFinJson({ ...base, foilOverhang: true })).design;
+    expect(back.foilOverhang).toBe(true);
+    const doc = JSON.parse(writeFinJson(base));
+    expect(() => readFinJson(JSON.stringify({ ...doc, foilOverhang: 'yes' }))).toThrow(
+      /foilOverhang/,
+    );
+  });
 });
 
 describe('.fin.json units', () => {

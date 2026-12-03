@@ -40,6 +40,7 @@ export {
   setTipLineEnd,
   resetThicknessPath,
   resetTipLine,
+  setFoilOverhang,
   setFoilThickest,
   TIP_FOIL,
   withFinCurve,

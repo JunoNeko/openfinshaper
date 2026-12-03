@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { smoothFoilAt } from './smooth-blade';
+import { smoothBlade, smoothFoilAt } from './smooth-blade';
 import { describe, expect, it } from 'vitest';
 import { splineFromKnots } from '../bezier-spline';
 import { knot } from '../knot';
@@ -571,6 +571,59 @@ describe('the mesh under a raised rear (owner testing: a V in the cut, a wedge a
   });
 
   it('is a closed shell, wound one way', () => {
+    const directed = new Set<string>();
+    const count = new Map<string, number>();
+    let flipped = 0;
+    for (let t = 0; t < m.indices.length; t += 3) {
+      for (let e = 0; e < 3; e++) {
+        const [a, b] = [m.indices[t + e]!, m.indices[t + ((e + 1) % 3)]!];
+        if (directed.has(`${a}>${b}`)) flipped++;
+        directed.add(`${a}>${b}`);
+        const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+        count.set(key, (count.get(key) ?? 0) + 1);
+      }
+    }
+    expect(flipped).toBe(0);
+    expect([...count.values()].every((n) => n === 2)).toBe(true);
+  });
+});
+
+describe('foilOverhang: tapering a raised rear overhang down to trailing-edge thickness', () => {
+  const flat = defaultTwinFin('left');
+  const foiled: FinDesign = { ...flat, foilOverhang: true };
+
+  it('ends the base row flat at the tab rear and foils the overhang underside to minimum thickness', () => {
+    const sbFlat = smoothBlade(flat);
+    const sbFoiled = smoothBlade(foiled);
+    const rear = findRaisedRear(flat.outline)!;
+    const tabRear = flat.outline.knots.at(-1)!.end;
+
+    // Base row ends flat on z = 0 right at the rear of the tab.
+    const baseEnd = sbFoiled.point(0, 1);
+    expect(baseEnd.x).toBeCloseTo(tabRear.x, 3);
+    expect(baseEnd.y).toBeCloseTo(0, 5);
+
+    // Every horizontal cut across the overhang underside (0 < h < cornerZ) finishes at
+    // trailing-edge minimum thickness, whereas the flat overhang keeps a thick blunt edge.
+    const bFlat = prepareBlade(flat);
+    const bFoiled = prepareBlade(foiled);
+    for (const frac of [0.25, 0.5, 0.75]) {
+      const h = rear.cornerZ * frac;
+      const sFlat = bladeSection(bFlat, h, [0, 0.5, 1]);
+      const sFoiled = bladeSection(bFoiled, h, [0, 0.5, 1]);
+      const teFlat = Math.abs(sFlat.outside[2]!.y - sFlat.inside[2]!.y);
+      const teFoiled = Math.abs(sFoiled.outside[2]!.y - sFoiled.inside[2]!.y);
+      expect(teFoiled).toBeCloseTo(FIN_MIN_THICKNESS, 2);
+      expect(teFlat).toBeGreaterThan(FIN_MIN_THICKNESS * 2);
+    }
+
+    // The physical thick point stays stationary at the base and along the lower blade.
+    expect(sbFoiled.spine(0).x).toBeCloseTo(sbFlat.spine(0).x, 2);
+    expect(sbFoiled.spine(0).y).toBeCloseTo(0, 5);
+  });
+
+  it('builds a closed, single-winding mesh with a flat base cap', () => {
+    const m = finMesh(foiled, FIN_MESH_FINE).blade;
     const directed = new Set<string>();
     const count = new Map<string, number>();
     let flipped = 0;

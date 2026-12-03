@@ -764,6 +764,15 @@ export const resetTipLine = (d: FinDesign): FinDesign => {
   return rest;
 };
 
+/** Toggle foiling a raised rear overhang down to trailing-edge thickness. */
+export const setFoilOverhang = (d: FinDesign, on: boolean): FinDesign => {
+  if (Boolean(d.foilOverhang) === on) return d;
+  if (on) return { ...d, foilOverhang: true };
+  const { foilOverhang: _old, ...rest } = d;
+  void _old;
+  return rest;
+};
+
 /**
  * Foil `foil` reshaped so it is thickest at `fraction` of its chord (kernel
  * moveFoilThickest). The base and tip foils' thickest points are the thickness path's

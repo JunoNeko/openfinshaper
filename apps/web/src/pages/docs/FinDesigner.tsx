@@ -186,6 +186,13 @@ export default function DocsFinDesigner() {
           locked in sync. The middle orange dot lets you curve that thick ridge along a swept or
           hooked template.
         </p>
+        <p>
+          <strong>Foiling a raised rear overhang:</strong> by default, fins with a raised rear
+          overhang behind the tab (like twins and keels) keep base-foil thickness along the raised
+          underside. Click <strong>Foil overhang</strong> in the Profile toolbar to instead taper
+          the back half of the foil cleanly down to trailing-edge thickness along the overhang while
+          keeping your thickest point in the exact same place.
+        </p>
       </Section>
 
       <Section id="foil" title="Editing the foil">

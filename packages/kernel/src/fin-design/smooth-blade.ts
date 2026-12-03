@@ -83,6 +83,7 @@ import { DEG_TO_RAD } from '../constants';
 import {
   FIN_MIN_THICKNESS,
   FIN_SLICE_MIN_GAP,
+  FIN_THICKNESS_PATH_LIMITS,
   type FinCantLine,
   type FinDesign,
   type FinSection,
@@ -175,6 +176,12 @@ export interface SmoothMap {
    * (0) to the tip point (1), read through a C² spline over PAST_ROWS samples.
    */
   readonly pastPath: Spline1;
+  /**
+   * When `foilOverhang` is enabled on a raised rear, the reference thickness spine's
+   * fraction along each row from base (0) to tip line (sTip), keeping the thick point
+   * stationary while the back half blends across the overhang.
+   */
+  readonly belowPath?: Spline1;
 }
 
 /** Passes of smoothing up the fin over the fraction-along table; rows a correction eases over. */
@@ -191,6 +198,9 @@ const TIP_TOP = 0.02;
 
 /** Rows past the tip line the thickness path's fraction along them is sampled at. */
 const PAST_ROWS = 48;
+
+/** Rows from base to tip line sampled when projecting the reference spine for `foilOverhang`. */
+const BELOW_ROWS = 64;
 
 /** Steps (cm) the extended thickness path is traced in, and at most how far (cm). */
 const ARC_STEP = 0.05;
@@ -291,7 +301,7 @@ const pinned = (
 };
 
 /** A layout without the path past the tip line: the rows close up about `q` of the tip edge. */
-type Layout = Omit<SmoothMap, 'tipPoint' | 'pastPath'>;
+type Layout = Omit<SmoothMap, 'tipPoint' | 'pastPath' | 'belowPath'>;
 
 const layoutAbout = (
   d: FinDesign,
@@ -392,8 +402,8 @@ const layoutAbout = (
       if (away < 1) along[i * w + j] = along[i * w + j]! + off * (1 - smootherstep(away));
     }
   }
-  // Not at a raised rear: its base row is meant to step where the underside begins.
-  if (findRaisedRear(d.outline)) {
+  // Not at a flat raised rear: its base row is meant to step where the underside begins.
+  if (!d.foilOverhang && findRaisedRear(d.outline)) {
     for (let i = 1; i < ALONG_BASE; i++) {
       const b = smootherstep(i / ALONG_BASE);
       for (let j = 1; j < cols; j++) {
@@ -546,13 +556,19 @@ const bounded = <K, V>(m: Map<K, V>, k: K, v: V, n: number): V => {
  * path past the tip line is traced afresh for each design (it is cheap).
  */
 export const smoothMap = (d: FinDesign): SmoothMap => {
-  const tipKey = d.tipLine ? `${d.tipLine.start},${d.tipLine.end}` : 'default';
+  const rear = findRaisedRear(d.outline);
+  const foilRear = Boolean(d.foilOverhang && rear);
+  const tipKey = `${d.tipLine ? `${d.tipLine.start},${d.tipLine.end}` : 'default'}|${foilRear ? 'foil' : 'flat'}`;
   let byLine = layoutCache.get(d.outline);
   if (!byLine) layoutCache.set(d.outline, (byLine = new Map()));
   let kept = byLine.get(tipKey);
   if (!kept) {
     const frame = sweepFrame(d);
-    const extremes = outlineExtremes(d.outline);
+    const baseExtremes = outlineExtremes(d.outline);
+    const extremes =
+      foilRear && rear
+        ? [...baseExtremes, { x: rear.cornerX, y: rear.cornerZ }]
+        : baseExtremes;
     const { layout: first, grid: firstGrid } = layoutAbout(d, frame, 0.5, extremes);
     kept = bounded(
       byLine,
@@ -637,10 +653,74 @@ export const smoothMap = (d: FinDesign): SmoothMap => {
     const onto = own + (last - own) * smootherstep(t / 0.5);
     fractions[k] = onto + (0.5 - onto) * smootherstep((t - 0.9) / 0.1);
   }
+  // When foiling a raised rear overhang, keep the physical thickness spine stationary
+  // (from the flat-overhang reference map) so the front half of the foil stays unchanged
+  // while the back half smoothly blends from the tab rear out to the overhang apex.
+  let belowPath: Spline1 | undefined;
+  if (foilRear) {
+    const refMap = smoothMap({ ...d, foilOverhang: false });
+    const refBelow = pathToTipLine(d, refMap.sTip);
+    const REF_SAMPLES = 128;
+    const refSpine: P2[] = Array.from({ length: REF_SAMPLES + 1 }, (_, k) => {
+      const sr = (k / REF_SAMPLES) * refMap.sTip;
+      return layoutPoint(refMap, sr, layoutU(refMap, sr, refBelow(sr)));
+    });
+    const clampFrac = (v: number) =>
+      Math.min(0.85, Math.max(FIN_THICKNESS_PATH_LIMITS.min, v));
+    const belowFracs = new Float64Array(BELOW_ROWS + 1);
+    const b0 = layoutPoint(layout, 0, 0);
+    const b1 = layoutPoint(layout, 0, 1);
+    const baseSpan = b0.x - b1.x;
+    belowFracs[0] =
+      baseSpan > 1e-9 ? clampFrac((b0.x - refSpine[0]!.x) / baseSpan) : below(0);
+    belowFracs[BELOW_ROWS] = below(sTip);
+    let refStart = 1;
+    const findRefCross = (row: readonly P2[], from: number, to: number): [number, number] | null => {
+      for (let i = from; i < to; i++) {
+        const a = refSpine[i - 1]!;
+        const b = refSpine[i]!;
+        for (let j = 1; j < row.length; j++) {
+          const u = crossAt(a, b, row[j - 1]!, row[j]!);
+          if (u !== null) return [(j - 1 + u) / ROW_SAMPLES, i];
+        }
+      }
+      return null;
+    };
+    let prevFrac = belowFracs[0]!;
+    for (let k = 1; k < BELOW_ROWS; k++) {
+      const s = (k / BELOW_ROWS) * sTip;
+      const row = Array.from({ length: ROW_SAMPLES + 1 }, (_, j) =>
+        layoutPoint(layout, s, j / ROW_SAMPLES),
+      );
+      const hitCross =
+        findRefCross(row, refStart, refSpine.length) ??
+        (refStart > 1 ? findRefCross(row, 1, refStart) : null);
+      if (hitCross !== null) {
+        prevFrac = clampFrac(layoutAlong(layout, s, hitCross[0]));
+        refStart = Math.max(1, hitCross[1] - 2);
+      }
+      belowFracs[k] = prevFrac;
+    }
+    // Light interior smoothing so discrete row crossings stay C² smooth under Zebra stripes.
+    for (let pass = 0; pass < 3; pass++) {
+      let lastV = belowFracs[0]!;
+      for (let k = 1; k < BELOW_ROWS; k++) {
+        const cur = belowFracs[k]!;
+        belowFracs[k] = (lastV + 2 * cur + belowFracs[k + 1]!) / 4;
+        lastV = cur;
+      }
+    }
+    belowPath = spline1(belowFracs);
+  }
   return bounded(
     kept.maps,
     wayKey,
-    { ...layout, tipPoint: alongPath(f.tipEdge, q), pastPath: spline1(fractions) },
+    {
+      ...layout,
+      tipPoint: alongPath(f.tipEdge, q),
+      pastPath: spline1(fractions),
+      ...(belowPath ? { belowPath } : {}),
+    },
     8,
   );
 };
@@ -746,7 +826,11 @@ export const smoothBladeOf = (b: PreparedBlade): SmoothBlade => {
   // where the rows close up (owner proposal), so the tip foil follows it there.
   const below = pathToTipLine(d, sTip);
   const pathAt = (s: number) =>
-    s <= sTip ? below(s) : map.pastPath.at(((s - sTip) / (1 - sTip)) * PAST_ROWS);
+    s <= sTip
+      ? map.belowPath
+        ? map.belowPath.at((s / sTip) * BELOW_ROWS)
+        : below(s)
+      : map.pastPath.at(((s - sTip) / (1 - sTip)) * PAST_ROWS);
   /** The u on row s whose fraction along it is `f`. */
   const uAlong = (s: number, f: number): number => {
     let lo = 0;

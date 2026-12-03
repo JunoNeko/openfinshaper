@@ -53,6 +53,7 @@ import {
   newFin,
   moveSlice,
   resetThicknessPath,
+  setFoilOverhang,
   setFoilThickest,
   TIP_FOIL,
   resetTipLine,
@@ -232,6 +233,8 @@ export interface FinState {
   setThicknessPath: (index: 0 | 1 | 2, fraction: number) => boolean;
   /** The thickness path's middle back to halfway between its ends. */
   resetThicknessPath: () => boolean;
+  /** Toggle foiling a raised rear overhang down to trailing-edge thickness. */
+  setFoilOverhang: (on: boolean) => boolean;
   /** Reshape foil `foil` so it is thickest at `fraction` of its chord. Wrap a drag in beginEdit / endEdit. */
   setFoilThickest: (foil: number, fraction: number) => boolean;
   /**
@@ -750,6 +753,10 @@ export const createFinStore = (): StoreApi<FinState> =>
       resetThicknessPath: () => {
         const d = get().design;
         return !!d && commit(resetThicknessPath(d), 'Reset the thickness path');
+      },
+      setFoilOverhang: (on) => {
+        const d = get().design;
+        return !!d && commit(setFoilOverhang(d, on), on ? 'Foil overhang' : 'Flat overhang');
       },
       moveSlice: (foil, height) => {
         const d = get().design;

@@ -777,6 +777,20 @@ describe('fin store: the foil sweep', () => {
     expect(s.getState().past.at(-1)!.label).toBe('Move the thickest point');
   });
 
+  it('toggles foilOverhang cleanly with undo and redo', () => {
+    const s = storeWith();
+    expect(design(s).foilOverhang).toBeUndefined();
+    expect(s.getState().setFoilOverhang(true)).toBe(true);
+    expect(design(s).foilOverhang).toBe(true);
+    expect(s.getState().setFoilOverhang(true)).toBe(false);
+    expect(s.getState().setFoilOverhang(false)).toBe(true);
+    expect(design(s).foilOverhang).toBeUndefined();
+    s.getState().undo();
+    expect(design(s).foilOverhang).toBe(true);
+    s.getState().undo();
+    expect(design(s).foilOverhang).toBeUndefined();
+  });
+
   it('edits the tip foil as its own foil', () => {
     const s = storeWith();
     const base = design(s).section;

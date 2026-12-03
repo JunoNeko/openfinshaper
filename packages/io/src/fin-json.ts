@@ -104,6 +104,8 @@ export interface FinJson {
   panel?: { thickness: number; angle: number; tilt?: number };
   /** G10 weave orientation (deg, −90 to +90, CCW from base). Absent means 0°. */
   weaveAngle?: number;
+  /** Foil a raised rear overhang down to trailing-edge thickness instead of a flat base wall. */
+  foilOverhang?: boolean;
   /** Version 2: the tab. Absent means the position's default Futures tab. */
   base?: FinBase;
   /** Version 2: foils at other heights, lowest first; height is a fraction of the depth. */
@@ -170,6 +172,7 @@ export const writeFinJson = (d: FinDesign, metadata?: Record<string, unknown>): 
         }
       : {}),
     ...(d.weaveAngle ? { weaveAngle: d.weaveAngle } : {}),
+    ...(d.foilOverhang ? { foilOverhang: true } : {}),
     outline: splineToJson(scaleSpline(d.outline, toMm, toMm)),
     section: sectionToJson(d.section),
     ...(d.slices.length
@@ -230,6 +233,9 @@ const assertStructure = (doc: Record<string, unknown>): void => {
   }
   if (doc.weaveAngle !== undefined && !isNumber(doc.weaveAngle)) {
     fail('Malformed fin: weave angle is not a number');
+  }
+  if (doc.foilOverhang !== undefined && typeof doc.foilOverhang !== 'boolean') {
+    fail('Malformed fin: foilOverhang must be true or false');
   }
   if (doc.tipSection !== undefined) assertSection(doc.tipSection, 'tip section');
   if (doc.base !== undefined && !(FIN_BASES as readonly unknown[]).includes(doc.base)) {
@@ -334,6 +340,7 @@ export const readFinJson = (
         }
       : {}),
     ...(doc.weaveAngle ? { weaveAngle: doc.weaveAngle } : {}),
+    ...(doc.foilOverhang ? { foilOverhang: true } : {}),
   };
   // An older file's cant and toe, kept on its control sections.
   const changes = (doc.slices ?? []).flatMap((sl) =>

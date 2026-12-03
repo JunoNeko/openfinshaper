@@ -259,6 +259,12 @@ export interface FinDesign {
   /** The panel it's cut from, if the user has set one (File settings). */
   readonly panel?: FinPanel;
   /**
+   * When the outline has a raised rear overhang behind the tab, foil the underside down
+   * to trailing-edge minimum thickness instead of keeping a flat base-foil wall along it.
+   * Absent / false: flat base overhang.
+   */
+  readonly foilOverhang?: boolean;
+  /**
    * The thinnest the blade may get anywhere, edges and tip included (cm), if not the
    * default {@link FIN_MIN_THICKNESS} (owner request: set in the thickness view).
    * {@link FIN_MIN_THICKNESS_LIMITS}.

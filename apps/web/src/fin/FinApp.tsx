@@ -24,6 +24,7 @@ import {
   FIN_MIN_SLICE_CANT,
   FIN_SLICE_MIN_GAP,
   FIN_SLICE_REACH,
+  findRaisedRear,
   finTabOutline,
   futuresKind,
   finReadouts,
@@ -682,7 +683,12 @@ const nextCantHeight = (d: FinDesign): number =>
 function OutlineTools({ units }: { units: LengthUnit }) {
   const design = useFinState(finStore, (s) => s.design);
   const depth = useMemo(() => (design ? finReadouts(design).depth : 0), [design]);
+  const hasOverhang = useMemo(
+    () => (design ? findRaisedRear(design.outline) !== null : false),
+    [design],
+  );
   if (!design) return null;
+  const foilOverhang = Boolean(design.foilOverhang && hasOverhang);
   return (
     <>
       <LenField
@@ -712,6 +718,27 @@ function OutlineTools({ units }: { units: LengthUnit }) {
         </Button>
       </Tooltip>
       {(design.cantLines?.length ?? 0) > 0 && <RemoveCantLine />}
+      <Tooltip
+        label={
+          hasOverhang
+            ? foilOverhang
+              ? 'Rear overhang is foiled to trailing-edge thickness — click for a flat base overhang'
+              : 'Taper the raised rear overhang down to trailing-edge thickness (keeps the thickest point in place)'
+            : 'Foil overhang only applies to fins with a raised rear overhang behind the tab'
+        }
+      >
+        <div>
+          <Button
+            variant={foilOverhang ? 'selected' : 'outline'}
+            size="sm"
+            aria-pressed={foilOverhang}
+            disabled={!hasOverhang}
+            onClick={() => finStore.getState().setFoilOverhang(!design.foilOverhang)}
+          >
+            Foil overhang
+          </Button>
+        </div>
+      </Tooltip>
     </>
   );
 }
