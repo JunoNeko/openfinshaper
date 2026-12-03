@@ -107,14 +107,30 @@ const smoothBladeMesh = (d: FinDesign, o: Required<FinMeshOptions>): BoardMesh =
   // the profile's outermost points (rearmost, foremost, highest), where the layout has a
   // node on it (smooth-blade.ts), so the mesh reaches them: a hook's tip, say.
   const even = Array.from({ length: o.rows + 1 }, (_, i) => Math.sin((Math.PI / 2) * (i / o.rows)));
+  const sCorner = sb.map.sCorner;
+  let ss: number[];
+  const used = new Set<number>();
+  if (sCorner !== undefined && sCorner > 0.02 && sCorner < 1) {
+    // Give a foiled raised-rear overhang dense rings along its curved underside plus an
+    // exact ring right on the sharp overhang apex (sCorner), so both the live preview and
+    // STL follow the underside curve smoothly with a crisp apex.
+    const overhangRings = Math.max(12, Math.round(o.rows * 0.25));
+    const lower = Array.from({ length: overhangRings + 1 }, (_, i) => (i / overhangRings) * sCorner);
+    const minUpperStep = (0.3 * (1 - sCorner)) / o.rows;
+    const upper = even.filter((s) => s > sCorner + minUpperStep);
+    ss = [...lower, ...upper];
+    used.add(overhangRings);
+  } else {
+    ss = [...even];
+  }
   const ex = splineExtremes(d.outline, 'x');
   const ey = splineExtremes(d.outline, 'y');
   const ext = [ex.min, ex.max, ey.max];
   const through = ext
     .map((e) => sb.nearest(e.point.x, e.point.y).s)
-    .filter((s) => s > 0.02 && s < 1);
-  const ss = [...even];
-  const used = new Set<number>();
+    .filter(
+      (s) => s > 0.02 && s < 1 && (sCorner === undefined || Math.abs(s - sCorner) > 1e-3),
+    );
   for (const t of through) {
     // In place of the nearest unused interior row, so the rows stay as many, in order, and
     // without overwriting another extremum's row or collapsing a neighbouring gap.

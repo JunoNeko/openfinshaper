@@ -182,6 +182,8 @@ export interface SmoothMap {
    * stationary while the back half blends across the overhang.
    */
   readonly belowPath?: Spline1;
+  /** Row `s` of the raised-rear overhang apex when `foilOverhang` is enabled. */
+  readonly sCorner?: number;
 }
 
 /** Passes of smoothing up the fin over the fraction-along table; rows a correction eases over. */
@@ -324,14 +326,14 @@ const layoutAbout = (
   // a smooth warp putting that row at the tip line's end.
   const tipRow = Math.min(rows - 4, Math.max(8, Math.round(((fL + fR) / 2) * rows)));
   const sTip = tipRow / rows;
-  const leftFn = pinned(left, (t) => foilWarp(t, sTip, fL), extremes, rows, sTip);
   const rear = d.foilOverhang ? findRaisedRear(d.outline) : null;
+  let leftFn: (t: number) => P2;
   let rightFn: (t: number) => P2;
   let cornerRow = 0;
   if (rear) {
-    // Height-match the overhang underside to the leading edge so rows across the overhang
-    // stay level instead of slanting diagonally down into the tab rear (which scooped out
-    // the back half of horizontal cuts).
+    // Give the overhang underside plenty of rows (12+ out of 64) parametrized by arc length
+    // along the underside, and height-match the leading edge to it so every overhang row is
+    // dead horizontal (zero concave) AND finely resolved along the curved underside.
     const rTotal = right.cum[right.pts.length - 1]! || 1;
     let bestD = Infinity;
     let fRCorner = 0;
@@ -343,36 +345,51 @@ const layoutAbout = (
         fRCorner = right.cum[i]! / rTotal;
       }
     }
-    let loC = 0;
-    let hiC = sTip;
+    // Find where the leading edge reaches height rear.cornerZ.
+    let loL = 0;
+    let hiL = fL;
     for (let k = 0; k < 40; k++) {
-      const mid = (loC + hiC) / 2;
-      if (leftFn(mid).y < rear.cornerZ) loC = mid;
-      else hiC = mid;
+      const mid = (loL + hiL) / 2;
+      if (alongPath(left, mid).y < rear.cornerZ) loL = mid;
+      else hiL = mid;
     }
-    cornerRow = Math.min(tipRow - 4, Math.max(2, Math.round(((loC + hiC) / 2) * rows)));
+    const fLCorner = (loL + hiL) / 2;
+    cornerRow = Math.min(
+      Math.max(8, Math.floor(tipRow * 0.45)),
+      Math.max(12, Math.round(Math.max(fRCorner, fLCorner) * rows)),
+    );
     const sCorner = cornerRow / rows;
     const uTip = (sTip - sCorner) / (1 - sCorner);
     const fRUpper = (fR - fRCorner) / Math.max(1e-6, 1 - fRCorner);
+    const fLUpper = (fL - fLCorner) / Math.max(1e-6, 1 - fLCorner);
     const rightWarp = (t: number): number => {
       if (t <= 0) return 0;
       if (t >= 1) return 1;
+      if (t <= sCorner) return (t / sCorner) * fRCorner;
+      const u = (t - sCorner) / (1 - sCorner);
+      return fRCorner + (1 - fRCorner) * foilWarp(u, uTip, fRUpper);
+    };
+    const leftWarp = (t: number): number => {
+      if (t <= 0) return 0;
+      if (t >= 1) return 1;
       if (t <= sCorner) {
-        const zTarget = leftFn(t).y;
+        const zTarget = alongPath(right, (t / sCorner) * fRCorner).y;
         let lo = 0;
-        let hi = fRCorner;
+        let hi = fLCorner;
         for (let k = 0; k < 36; k++) {
           const mid = (lo + hi) / 2;
-          if (alongPath(right, mid).y < zTarget) lo = mid;
+          if (alongPath(left, mid).y < zTarget) lo = mid;
           else hi = mid;
         }
         return (lo + hi) / 2;
       }
       const u = (t - sCorner) / (1 - sCorner);
-      return fRCorner + (1 - fRCorner) * foilWarp(u, uTip, fRUpper);
+      return fLCorner + (1 - fLCorner) * foilWarp(u, uTip, fLUpper);
     };
     rightFn = (t) => alongPath(right, rightWarp(t));
+    leftFn = (t) => alongPath(left, leftWarp(t));
   } else {
+    leftFn = pinned(left, (t) => foilWarp(t, sTip, fL), extremes, rows, sTip);
     rightFn = pinned(right, (t) => foilWarp(t, sTip, fR), extremes, rows, sTip);
   }
   const sides: Sides = {
@@ -432,7 +449,7 @@ const layoutAbout = (
         g.y[i * w + j] = tz;
       }
     }
-    const easeRows = Math.min(tipRow - cornerRow, Math.max(8, cornerRow * 2));
+    const easeRows = Math.min(tipRow - cornerRow, Math.max(8, cornerRow));
     for (let i = cornerRow + 1; i < cornerRow + easeRows; i++) {
       const b = 1 - smootherstep((i - cornerRow) / easeRows);
       for (let j = 1; j < cols; j++) {
@@ -441,8 +458,48 @@ const layoutAbout = (
       }
     }
   }
-  const x = spline2(g.x, rows, cols);
-  const z = spline2(g.y, rows, cols);
+  // For a foiled overhang, split the bicubic spline at cornerRow: rows 0..cornerRow read the
+  // exact outline edges linearly across each horizontal chord (zero faceting or ringing), and
+  // rows cornerRow..rows use a clean bicubic spline starting at cornerRow so the sharp corner
+  // never causes Gibbs overshoot into the trailing edge above it.
+  let x: Spline2;
+  let z: Spline2;
+  if (rear && cornerRow > 0) {
+    const upperRows = rows - cornerRow;
+    const upperX = spline2(g.x.subarray(cornerRow * w), upperRows, cols);
+    const upperZ = spline2(g.y.subarray(cornerRow * w), upperRows, cols);
+    x = {
+      rows,
+      cols,
+      at: (r, c) => {
+        if (r <= cornerRow) {
+          const s = Math.max(0, r / rows);
+          const u = c / cols;
+          const lp = leftFn(s);
+          const rp = rightFn(s);
+          return lp.x + (rp.x - lp.x) * u;
+        }
+        return upperX.at(r - cornerRow, c);
+      },
+    };
+    z = {
+      rows,
+      cols,
+      at: (r, c) => {
+        if (r <= cornerRow) {
+          const s = Math.max(0, r / rows);
+          const u = c / cols;
+          const lp = leftFn(s);
+          const rp = rightFn(s);
+          return lp.y + (rp.y - lp.y) * u;
+        }
+        return upperZ.at(r - cornerRow, c);
+      },
+    };
+  } else {
+    x = spline2(g.x, rows, cols);
+    z = spline2(g.y, rows, cols);
+  }
   // Each row's length from the leading edge, measured along the splines.
   const along = new Float64Array((rows + 1) * w);
   for (let i = 0; i <= rows; i++) {
@@ -507,14 +564,27 @@ const layoutAbout = (
       }
     }
   }
+  let alongSpline: Spline2;
+  if (rear && cornerRow > 0) {
+    const upperAlong = spline2(along.subarray(cornerRow * w), rows - cornerRow, cols);
+    alongSpline = {
+      rows,
+      cols,
+      at: (r, c) =>
+        r <= cornerRow ? Math.min(1, Math.max(0, c / cols)) : upperAlong.at(r - cornerRow, c),
+    };
+  } else {
+    alongSpline = spline2(along, rows, cols);
+  }
   return {
     layout: {
       x,
       z,
-      along: spline2(along, rows, cols),
+      along: alongSpline,
       tipStart: f.tipStart,
       tipEnd: f.tipEnd,
       sTip,
+      ...(rear && cornerRow > 0 ? { sCorner: cornerRow / rows } : {}),
     },
     grid,
   };

@@ -648,7 +648,8 @@ describe('foilOverhang: tapering a raised rear overhang down to trailing-edge th
       { ...defaultKeel('left'), section: splitFoil(100, 0.8 / 15.0), foilOverhang: true },
     ];
     const sts = Array.from({ length: 41 }, (_, i) => i / 40);
-    for (const d of cases) {
+    for (let ci = 0; ci < cases.length; ci++) {
+      const d = cases[ci]!;
       const rear = findRaisedRear(d.outline)!;
       const b = prepareBlade(d);
       for (const frac of [0.15, 0.4, 0.65, 0.9, 1.05]) {
@@ -661,12 +662,47 @@ describe('foilOverhang: tapering a raised rear overhang down to trailing-edge th
         const yP = ys[peakI]!;
         const xT = xs[ys.length - 1]!;
         const yT = ys[ys.length - 1]!;
+        let worstDip = 0;
+        let worstI = -1;
         for (let i = peakI + 1; i < ys.length - 1; i++) {
           const t = (xs[i]! - xP) / (xT - xP);
           const lineY = yP + (yT - yP) * t;
-          // Outside surface behind the peak stays on or above the chord to the trailing edge (no concave).
-          expect(ys[i]!).toBeGreaterThanOrEqual(lineY - 0.002);
+          const dip = lineY - ys[i]!;
+          if (dip > worstDip) {
+            worstDip = dip;
+            worstI = i;
+          }
         }
+        // Outside surface behind the peak stays on or above the chord to the trailing edge (no concave).
+        expect(worstDip, `case=${ci} frac=${frac} i=${worstI}`).toBeLessThanOrEqual(0.002);
+      }
+    }
+  });
+
+  it('tracks the overhang underside and sharp apex cleanly with zero bicubic overshoot', () => {
+    for (const d of [
+      foiled,
+      { ...defaultKeel('left'), foilOverhang: true },
+      { ...raisedRear(), foilOverhang: true },
+    ]) {
+      const sb = smoothBlade(d);
+      const rear = findRaisedRear(d.outline)!;
+      const b = prepareBlade(d);
+      const sCorner = sb.map.sCorner!;
+      expect(sCorner).toBeGreaterThanOrEqual(8 / 64);
+
+      // Exact apex hit at sCorner.
+      const apex = sb.point(sCorner, 1);
+      expect(apex.x).toBeCloseTo(rear.cornerX, 2);
+      expect(apex.y).toBeCloseTo(rear.cornerZ, 2);
+
+      // No overshoot past the outline along the underside or right above the apex.
+      for (let k = 1; k <= 24; k++) {
+        const s = (k / 20) * sCorner;
+        const p = sb.point(s, 1);
+        const h = Math.min(b.depth - 1e-4, Math.max(1e-4, p.y));
+        const expectedX = chordAt(b, h).trailing;
+        expect(Math.abs(p.x - expectedX)).toBeLessThan(0.025); // < 0.25 mm everywhere
       }
     }
   });
