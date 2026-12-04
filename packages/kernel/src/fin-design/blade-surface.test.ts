@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { evalSurface, knotMultiplicities } from '../bspline-surface';
+import { evalSurface, evalSurfaceDeriv, knotMultiplicities } from '../bspline-surface';
+import { splineFromKnots } from '../bezier-spline';
+import { knot } from '../knot';
+import { vec2 } from '../vec2';
 import { FIN_TIP_CAP, bladeTop, chordAt, prepareBlade } from './blade';
 import {
   BLADE_CI_TOLERANCE,
@@ -111,6 +114,44 @@ describe("the cap under the tip (round 4 testing: a flat on the keel's top edge)
       for (let i = 0; i < p.length; i += 3) if (p[i + 2] === zMax) top.push(p[i]!);
       expect(zMax).toBeCloseTo(b.depth, 2); // up to the top of the tip
       expect(top.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('closes a broad flat-topped raked tip without inverting surface normals (no tip ripple)', () => {
+    // Regression: a broad horizontal top crown (test56.fin.json) previously bridged the
+    // final 10 mm of chord closure in a single cubic span with smeared vParams, inverting
+    // nz to -0.90 right under the top edge.
+    const base = defaultFinDesign('centre');
+    const d: FinDesign = {
+      ...base,
+      base: 'futures-side',
+      outline: splineFromKnots([
+        knot(vec2(11.7, 0), vec2(11.7, 0), vec2(9.808, 1.07), false),
+        knot(vec2(-4.623, 15.879), vec2(3.959, 15.879), vec2(-6.453, 15.879), true),
+        knot(vec2(-6.518, 14.989), vec2(-6.518, 15.099), vec2(-6.518, 14.463), true),
+        knot(vec2(-2.435, 7.496), vec2(-3.926, 13.067), vec2(-2.012, 5.917), true),
+        knot(vec2(-3.055, 2.328), vec2(-2.743, 3.41), vec2(-3.236, 1.7), true),
+        knot(vec2(0, 0), vec2(-0.718, 0.363), vec2(0, 0), false),
+      ]),
+    };
+    const m = fitBladeSurface(d);
+    const s = m.surface;
+    const nU = s.ctrl.length - 1;
+    const rTe = m.corners[0]!;
+    for (const v of [0.94, 0.96, 0.975, 0.985, 0.992, 0.996, 0.999]) {
+      for (const f of [0.15, 0.3, 0.45, 0.6, 0.75]) {
+        const u = (f * rTe) / nU;
+        const { du, dv } = evalSurfaceDeriv(s, u, v);
+        let ny = du.z * dv.x - du.x * dv.z;
+        let nz = du.x * dv.y - du.y * dv.x;
+        const len = Math.hypot(du.y * dv.z - du.z * dv.y, ny, nz) || 1;
+        if (ny < 0) {
+          ny = -ny;
+          nz = -nz;
+        }
+        // Outside normal slopes consistently upward into the top edge (never inverts negative).
+        expect(nz / len, `v=${v} f=${f}`).toBeGreaterThan(0);
+      }
     }
   });
 });

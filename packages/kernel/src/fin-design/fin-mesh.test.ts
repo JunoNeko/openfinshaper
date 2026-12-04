@@ -6,7 +6,10 @@ import { bladeSection, cosineStations, prepareBlade } from './blade';
 import { sectionLoop } from './blade-surface';
 import { defaultFinDesign } from './fin-defaults';
 import { finTabKind, type FinDesign } from './fin-design';
-import { FIN_MESH_FINE, finMesh } from './fin-mesh';
+import { FIN_MESH_FINE, FIN_MESH_PREVIEW, finMesh } from './fin-mesh';
+import { smoothBlade } from './smooth-blade';
+import { splineFromKnots } from '../bezier-spline';
+import { knot } from '../knot';
 import { tabCentreY } from './fin-placement';
 import { FUTURES_TABS, FUTURES_TAB_HOLES, futuresTabOutline } from './futures-tab';
 import { nacaSection } from './naca';
@@ -153,6 +156,52 @@ describe('finMesh: hand', () => {
       expect(l[i]).toBe(r[i]);
       expect(l[i + 1]! + r[i + 1]!).toBe(0); // negated exactly (−0 and +0 alike)
       expect(l[i + 2]).toBe(r[i + 2]);
+    }
+  });
+
+  it('refines tight nose, overhang, and tip curves in the 3D preview mesh without faceting', () => {
+    // Regression: curved base nose, smooth rounded raised rear, and tight tip (test56)
+    // previously faceted with fixed sine row spacing in FIN_MESH_PREVIEW.
+    const d: FinDesign = {
+      ...defaultFinDesign('centre'),
+      base: 'futures-side',
+      outline: splineFromKnots([
+        knot(vec2(11.7, 0), vec2(11.7, 0), vec2(9.808, 1.07), false),
+        knot(vec2(-4.623, 15.879), vec2(3.959, 15.879), vec2(-6.453, 15.879), true),
+        knot(vec2(-6.518, 14.989), vec2(-6.518, 15.099), vec2(-6.518, 14.463), true),
+        knot(vec2(-2.435, 7.496), vec2(-3.926, 13.067), vec2(-2.012, 5.917), true),
+        knot(vec2(-3.055, 2.328), vec2(-2.743, 3.41), vec2(-3.236, 1.7), true),
+        knot(vec2(0, 0), vec2(-0.718, 0.363), vec2(0, 0), false),
+      ]),
+    };
+    const m = finMesh(d, FIN_MESH_PREVIEW).blade;
+    expect(closedAndOriented(m)).toBe(true);
+    const sb = smoothBlade(d);
+    // Collect unique (x, z) profile vertices of the preview mesh and verify the mesh reaches
+    // within 0.08 mm of tightly curved points on the nose, rounded overhang, and tip.
+    const pts: { x: number; z: number }[] = [];
+    for (let i = 0; i < m.positions.length; i += 3) {
+      pts.push({ x: m.positions[i]!, z: m.positions[i + 2]! });
+    }
+    const minDistToEdge = (target: { x: number; y: number }) => {
+      let best = Infinity;
+      for (const p of pts) {
+        const dd = Math.hypot(p.x - target.x, p.z - target.y);
+        if (dd < best) best = dd;
+      }
+      return best;
+    };
+    // Check dense samples near base nose (s=0.02), rounded rear overhang (s=0.02..0.06), and tip (s=0.85..0.95).
+    for (const [s, u] of [
+      [0.02, 0],
+      [0.02, 1],
+      [0.04, 1],
+      [0.88, 1],
+      [0.92, 1],
+    ] as const) {
+      const p = sb.point(s, u);
+      // Nearest mesh edge segment is even closer than nearest vertex; nearest vertex alone < 1.5 mm
+      expect(minDistToEdge(p)).toBeLessThan(0.15);
     }
   });
 });

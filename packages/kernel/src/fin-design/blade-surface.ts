@@ -57,6 +57,7 @@ import {
   bladeSection,
   bladeTop,
   bladeRowHeights,
+  chordAt,
   outlineFeatureHeights,
   bladeTravel,
   cosineStations,
@@ -233,15 +234,49 @@ const withEdgeCornerRows = (
   return { heights: kept, breaks: creases.map((z) => kept.indexOf(z)) };
 };
 
+/**
+ * Subdivide the last spans under a flat or broad tip where the outline's chord closes
+ * rapidly over a tiny height change (so a single cubic span never bridges 10 mm of chord
+ * closure and overshoots/inverts normals right at the top edge).
+ */
+const withTipClosureRows = (
+  b: PreparedBlade,
+  at: { heights: number[]; breaks: number[] },
+): { heights: number[]; breaks: number[] } => {
+  const creases = at.breaks.map((i) => at.heights[i]!);
+  const top = at.heights[at.heights.length - 1]!;
+  const maxStep = 0.15; // 1.5 mm of combined LE+TE horizontal travel per span near the tip
+  const out: number[] = [at.heights[0]!];
+  const subdivide = (h0: number, h1: number, depth: number) => {
+    if (depth < 6 && h1 - h0 > 1e-4 && h1 >= top - 0.5) {
+      const c0 = chordAt(b, h0);
+      const c1 = chordAt(b, h1);
+      const travel = Math.abs(c1.leading - c0.leading) + Math.abs(c1.trailing - c0.trailing);
+      if (travel > maxStep) {
+        const mid = (h0 + h1) / 2;
+        subdivide(h0, mid, depth + 1);
+        subdivide(mid, h1, depth + 1);
+        return;
+      }
+    }
+    out.push(h1);
+  };
+  for (let i = 1; i < at.heights.length; i++) subdivide(at.heights[i - 1]!, at.heights[i]!, 0);
+  return { heights: out, breaks: creases.map((z) => out.indexOf(z)) };
+};
+
 const fitOnce = (
   b: PreparedBlade,
   topZ: number,
   rows: number,
   stations: number,
 ): { surface: BSplineSurface; corners: number[]; grid: [number, number] } => {
-  const { heights, breaks } = withEdgeCornerRows(
-    rowHeights(b, creaseHeights(b, topZ), topZ, rows),
-    outlineFeatureHeights(b, topZ),
+  const { heights, breaks } = withTipClosureRows(
+    b,
+    withEdgeCornerRows(
+      rowHeights(b, creaseHeights(b, topZ), topZ, rows),
+      outlineFeatureHeights(b, topZ),
+    ),
   );
   // Stations packed into the last of the chord at each edge: a squared-off foil falls to
   // the edge within a fraction of a percent of it (the A4C's, 5 mm in 0.07%), and the fit
@@ -251,13 +286,21 @@ const fitOnce = (
   const loops = heights.map((h) => sectionLoop(bladeSection(b, h, st)));
   const grid = loops[0]!.map((_, r) => loops.map((loop) => loop[r]!));
   const corners = loopCorners(st.length - 1);
-  // Parameters along the blade by how far the edges travel (as the rows are spaced), not
-  // averaged over every point of the section: most barely move where an edge runs nearly
-  // level, and would outvote it.
-  const t0 = bladeTravel(b, heights[0]!);
-  const span = bladeTravel(b, heights[heights.length - 1]!) - t0;
-  const vParams = heights.map((h, i) =>
-    i === 0 ? 0 : i === heights.length - 1 ? 1 : (bladeTravel(b, h) - t0) / span,
+  // Parameters along the blade by exact cumulative edge travel across the fitted heights
+  // (rather than the coarse bladeEdges table, which linearises the final 0.1 mm under a
+  // flat top and distorts v-spacing right where the tip closes).
+  const chords = heights.map((h) => chordAt(b, h));
+  const cum = new Float64Array(heights.length);
+  for (let i = 1; i < heights.length; i++) {
+    cum[i] =
+      cum[i - 1]! +
+      (heights[i]! - heights[i - 1]!) +
+      Math.abs(chords[i]!.leading - chords[i - 1]!.leading) +
+      Math.abs(chords[i]!.trailing - chords[i - 1]!.trailing);
+  }
+  const span = cum[heights.length - 1]! || 1;
+  const vParams = heights.map((_, i) =>
+    i === 0 ? 0 : i === heights.length - 1 ? 1 : cum[i]! / span,
   );
   const opts: SurfaceFitOptions = { uBreaks: corners, vBreaks: breaks, vParams };
   const fitted = interpolateSurface(grid, opts);

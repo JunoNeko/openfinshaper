@@ -42,8 +42,8 @@ export interface FinMeshOptions {
 
 /** Light enough to rebuild on every edit. */
 export const FIN_MESH_PREVIEW = {
-  rows: 40,
-  stations: 32,
+  rows: 60,
+  stations: 48,
   tipGap: 0.01,
   arcTolerance: 0.002,
   laminate: NO_LAMINATE,
@@ -151,7 +151,35 @@ const smoothBladeMesh = (d: FinDesign, o: Required<FinMeshOptions>): BoardMesh =
       used.add(k);
     }
   }
-  const rows = ss.map((s) => {
+  // Subdivide any row interval where either outline edge sags more than 2 * arcTolerance
+  // (0.04 mm in preview, 0.01 mm in fine STL), so tight nose, overhang, and tip curves
+  // never facet in the 3D view while straight stretches stay light.
+  const sagTol = Math.max(1e-3, o.arcTolerance * 2);
+  const sag = (a: { x: number; y: number }, m: { x: number; y: number }, b: { x: number; y: number }) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-9) return Math.hypot(m.x - a.x, m.y - a.y);
+    return Math.abs((m.x - a.x) * dy - (m.y - a.y) * dx) / len;
+  };
+  const refined: number[] = [ss[0]!];
+  const refineSpan = (a: number, b: number, depth: number) => {
+    if (depth >= 4 || b - a < 2e-4) {
+      refined.push(b);
+      return;
+    }
+    const mid = (a + b) / 2;
+    const leSag = sag(sb.point(a, 0), sb.point(mid, 0), sb.point(b, 0));
+    const teSag = sag(sb.point(a, 1), sb.point(mid, 1), sb.point(b, 1));
+    if (leSag > sagTol || teSag > sagTol) {
+      refineSpan(a, mid, depth + 1);
+      refineSpan(mid, b, depth + 1);
+    } else {
+      refined.push(b);
+    }
+  };
+  for (let i = 0; i < ss.length - 1; i++) refineSpan(ss[i]!, ss[i + 1]!, 0);
+  const rows = refined.map((s) => {
     const outside: Vert3[] = [];
     const inside: Vert3[] = [];
     for (const u of us) {
