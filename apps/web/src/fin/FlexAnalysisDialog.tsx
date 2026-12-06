@@ -33,6 +33,7 @@ import { Activity, AlertTriangle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Modal } from '../components/modal';
 import { fmtThick, type LengthUnit } from '../format';
+import { writeCoreSettings, type CoreSettings } from './CoreExportDialog';
 import { finStore } from './fin-store';
 
 type WeaveChoice = '90-0' | '45' | 'recommend';
@@ -779,10 +780,12 @@ const bestBias45 = (
 export function FlexAnalysisDialog({
   design,
   units,
+  onApplyCoreSettings,
   onClose,
 }: {
   design: FinDesign;
   units: LengthUnit;
+  onApplyCoreSettings?: (settings: CoreSettings) => void;
   onClose: () => void;
 }) {
   const [loadKg, setLoadKg] = useState<number>(15);
@@ -809,6 +812,7 @@ export function FlexAnalysisDialog({
   const [secondaryChart, setSecondaryChart] = useState<SecondaryChart>('deflected');
   const [exaggeration, setExaggeration] = useState<number>(3);
   const [appliedMsg, setAppliedMsg] = useState<string | null>(null);
+  const [appliedInStep3, setAppliedInStep3] = useState<boolean>(false);
 
   const loadN = loadKg * N_PER_KG;
   const targetNPerMm = kgPer10MmToNPerMm(targetKgPer10Mm);
@@ -900,7 +904,35 @@ export function FlexAnalysisDialog({
   const applyWeaveOnly = () => {
     finStore.getState().setWeaveAngle(activeWeave);
     setRecommendOpen(false);
+    setAppliedInStep3(false);
     setAppliedMsg(`Saved ${fmtSignedDeg(activeWeave)} G10 weave angle.`);
+  };
+
+  const commitSandwichCore = (layup: FinSandwichLayup, stiffnessKg: number) => {
+    const nextCore: CoreSettings = {
+      thickness: Number((layup.skinThicknessMm / 10).toFixed(4)),
+      sides: 'both',
+      tab: true,
+      schedule: {
+        coreLabel: layup.core.label,
+        scheduleLabel: layup.label,
+        skinThicknessMm: layup.skinThicknessMm,
+        stiffnessKgPer10Mm: stiffnessKg,
+      },
+    };
+    writeCoreSettings(nextCore);
+    onApplyCoreSettings?.(nextCore);
+  };
+
+  const applySandwichOnly = () => {
+    if (!activeSandwichLayup) return;
+    const currentKg = nPerMmToKgPer10Mm(currentAnalysis.stiffnessNPerMm);
+    commitSandwichCore(activeSandwichLayup, currentKg);
+    const totalReductionMm = (activeSandwichLayup.skinThicknessMm * 2).toFixed(2);
+    setAppliedInStep3(true);
+    setAppliedMsg(
+      `Applied ${activeSandwichLayup.label}. Tab width has been reduced by ${totalReductionMm} mm (${activeSandwichLayup.skinThicknessMm.toFixed(2)} mm/side) to accommodate laminate.`,
+    );
   };
 
   const applyTunedDesign = () => {
@@ -910,11 +942,18 @@ export function FlexAnalysisDialog({
         : `Tune thickness flex to ${targetKgPer10Mm.toFixed(1)} kg / 10 mm`;
     const ok = finStore.getState().applyFlexDesign(tuning.design, label);
     if (ok) {
-      setAppliedMsg(
-        activeSandwichLayup
-          ? `Applied tuned taper for ${activeSandwichLayup.label} (${tunedStiffnessKg.toFixed(1)} kg / 10 mm*). Cmd/Ctrl+Z to undo.`
-          : `Applied tuned taper & ${fmtSignedDeg(activeWeave)} weave (${tunedStiffnessKg.toFixed(1)} kg / 10 mm*). Cmd/Ctrl+Z to undo.`,
-      );
+      setAppliedInStep3(false);
+      if (activeSandwichLayup) {
+        commitSandwichCore(activeSandwichLayup, tunedStiffnessKg);
+        const totalReductionMm = (activeSandwichLayup.skinThicknessMm * 2).toFixed(2);
+        setAppliedMsg(
+          `Applied tuned taper (${tunedStiffnessKg.toFixed(1)} kg / 10 mm*). Tab width has been reduced by ${totalReductionMm} mm (${activeSandwichLayup.skinThicknessMm.toFixed(2)} mm/side) to accommodate laminate.`,
+        );
+      } else {
+        setAppliedMsg(
+          `Applied tuned taper & ${fmtSignedDeg(activeWeave)} weave (${tunedStiffnessKg.toFixed(1)} kg / 10 mm*). Cmd/Ctrl+Z to undo.`,
+        );
+      }
     }
   };
 
@@ -1180,6 +1219,24 @@ export function FlexAnalysisDialog({
                       );
                     })}
                   </div>
+                  {activeSandwichLayup && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="w-full"
+                      onClick={applySandwichOnly}
+                    >
+                      Apply laminate schedule
+                    </Button>
+                  )}
+                  {appliedMsg && appliedInStep3 && (
+                    <p
+                      role="status"
+                      className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-emerald-300"
+                    >
+                      {appliedMsg}
+                    </p>
+                  )}
                   {!sandwichRec.withinRange && (
                     <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-200">
                       <AlertTriangle
@@ -1395,7 +1452,7 @@ export function FlexAnalysisDialog({
                 Apply tuned taper
               </button>
 
-              {appliedMsg && (
+              {appliedMsg && !appliedInStep3 && (
                 <p role="status" className="text-xs font-medium text-emerald-400">
                   {appliedMsg}
                 </p>

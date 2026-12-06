@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { defaultFinDesign } from '@openshaper/kernel';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LENGTH_UNITS } from '../format';
+import { readCoreSettings, type CoreSettings } from './CoreExportDialog';
+import { DEFAULT_FIN_SETTINGS } from './fin-settings';
+import { FinSettingsDialog } from './FinSettingsDialog';
 import { FlexAnalysisDialog } from './FlexAnalysisDialog';
+import { LaminateInfoDialog } from './LaminateIndicator';
 import { finStore } from './fin-store';
 
 const mm = LENGTH_UNITS.find((u) => u.key === 'mm')!;
@@ -94,5 +98,78 @@ describe('<FlexAnalysisDialog />', () => {
     const phenoGroup = screen.getByRole('radiogroup', { name: 'Laminate schedule candidates' });
     expect(phenoGroup.textContent).toMatch(/Solid core - /);
     expect(phenoGroup.textContent).not.toMatch(/50% infill|30% infill/);
+  });
+
+  it('syncs sandwich laminate schedule to Core Export settings, reports tab reduction, and supports cancel in Settings and 3D badge dialog', () => {
+    localStorage.removeItem('bs.fin.core');
+    const fin = defaultFinDesign('side', 'left');
+    act(() => finStore.getState().load(fin));
+    let syncedCore: CoreSettings | null = null;
+
+    const { unmount } = render(
+      <FlexAnalysisDialog
+        design={fin}
+        units={mm}
+        onApplyCoreSettings={(next) => {
+          syncedCore = next;
+        }}
+        onClose={() => {}}
+      />,
+    );
+
+    const select = screen.getByLabelText('Laminate material');
+    fireEvent.change(select, { target: { value: 'sandwich:pla' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply laminate schedule' }));
+
+    expect(screen.getByRole('status').textContent).toMatch(
+      /Tab width has been reduced by .* mm .* to accommodate laminate/,
+    );
+    expect(syncedCore).not.toBeNull();
+    const stored = readCoreSettings();
+    expect(stored.sides).toBe('both');
+    expect(stored.tab).toBe(true);
+    expect(stored.thickness).toBeGreaterThan(0);
+    expect(stored.schedule?.coreLabel).toBe('PLA (3D print)');
+    unmount();
+
+    // Settings shows the tuned laminate note and Cancel laminate returns thickness to 0.
+    const onCoreChange = vi.fn();
+    const settingsRender = render(
+      <FinSettingsDialog
+        settings={DEFAULT_FIN_SETTINGS}
+        onChange={() => {}}
+        onCoreChange={onCoreChange}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Tuned laminate schedule' })).toBeTruthy();
+    expect(screen.getByText(/PLA \(3D print\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel laminate' }));
+    expect(readCoreSettings().thickness).toBe(0);
+    expect(readCoreSettings().schedule).toBeNull();
+    expect(readCoreSettings().tab).toBe(false);
+    expect((screen.getByLabelText('Laminate thickness, per face') as HTMLInputElement).value).toBe(
+      '0.00',
+    );
+    expect(screen.queryByRole('region', { name: 'Tuned laminate schedule' })).toBeNull();
+    expect(onCoreChange).toHaveBeenCalled();
+    settingsRender.unmount();
+
+    // 3D view badge dialog shows the same info and cancel option.
+    const onCancel = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <LaminateInfoDialog
+        schedule={stored.schedule!}
+        onCancel={onCancel}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Tuned laminate schedule' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel laminate' }));
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+
+    localStorage.removeItem('bs.fin.core');
   });
 });

@@ -52,7 +52,15 @@ import {
   type ReactNode,
 } from 'react';
 import { DegField, LenField } from '../components/fields';
-import { CoreExportDialog } from './CoreExportDialog';
+import {
+  CANCELLED_CORE,
+  CoreExportDialog,
+  readCoreSettings,
+  writeCoreSettings,
+  type ActiveLaminateSchedule,
+  type CoreSettings,
+} from './CoreExportDialog';
+import { LaminateInfoDialog, LaminateWeaveIcon } from './LaminateIndicator';
 import {
   SECTION_DEFAULT,
   SectionOverlay,
@@ -123,6 +131,8 @@ function Preview({
   onReset,
   units,
   minThickness,
+  laminateSchedule,
+  onOpenLaminateInfo,
 }: {
   frameKey: string;
   view: FinPreviewView;
@@ -132,6 +142,8 @@ function Preview({
   onSection: (next: SectionState) => void;
   onReset: () => void;
   units: LengthUnit;
+  laminateSchedule?: ActiveLaminateSchedule | null;
+  onOpenLaminateInfo?: () => void;
 }) {
   const design = useSettledDesign(finStore);
   const position = useFinState(finStore, (s) => s.design?.position);
@@ -159,6 +171,22 @@ function Preview({
         cuts={cuts}
         units={units}
       />
+      {laminateSchedule && onOpenLaminateInfo && (
+        <div className="absolute right-2 top-2 z-10">
+          <Tooltip
+            label={`Laminated core: ${laminateSchedule.coreLabel} (${laminateSchedule.skinThicknessMm.toFixed(2)} mm/face) — click for schedule & cancel`}
+          >
+            <button
+              type="button"
+              aria-label="Laminated core active"
+              onClick={onOpenLaminateInfo}
+              className="rounded-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+            >
+              <LaminateWeaveIcon className="h-8 w-8 shadow-md" />
+            </button>
+          </Tooltip>
+        </div>
+      )}
     </div>
   );
 }
@@ -1181,6 +1209,7 @@ function ExportMenu({
   onExport,
   units,
   minThickness,
+  onCoreChange,
 }: {
   pair: boolean;
   onPair: (on: boolean) => void;
@@ -1189,6 +1218,7 @@ function ExportMenu({
   units: LengthUnit;
   /** The exports' minimum thickness (cm, File settings). */
   minThickness: number;
+  onCoreChange: (next: CoreSettings) => void;
 }) {
   const design = useFinState(finStore, (s) => s.design);
   const issues = useMemo(() => (design ? validateFinDesign(design) : []), [design]);
@@ -1251,6 +1281,7 @@ function ExportMenu({
           units={units}
           pair={pair}
           minThickness={minThickness}
+          onSettingsChange={onCoreChange}
           onClose={() => setCoreOpen(false)}
           onExport={(format, laminate) => {
             setCoreOpen(false);
@@ -1321,19 +1352,38 @@ function FinSaveDialog({
   );
 }
 
-function FlexDialogHost({ units, onClose }: { units: LengthUnit; onClose: () => void }) {
+function FlexDialogHost({
+  units,
+  onApplyCoreSettings,
+  onClose,
+}: {
+  units: LengthUnit;
+  onApplyCoreSettings: (next: CoreSettings) => void;
+  onClose: () => void;
+}) {
   const design = useFinState(finStore, (s) => s.design);
   if (!design) return null;
-  return <FlexAnalysisDialog design={design} units={units} onClose={onClose} />;
+  return (
+    <FlexAnalysisDialog
+      design={design}
+      units={units}
+      onApplyCoreSettings={onApplyCoreSettings}
+      onClose={onClose}
+    />
+  );
 }
 
 /** Opens File settings. */
 function SettingsButton({
   settings,
   onChange,
+  coreSettings,
+  onCoreChange,
 }: {
   settings: FinSettings;
   onChange: (change: Partial<FinSettings>) => void;
+  coreSettings: CoreSettings;
+  onCoreChange: (next: CoreSettings) => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -1344,7 +1394,13 @@ function SettingsButton({
         </Button>
       </Tooltip>
       {open && (
-        <FinSettingsDialog settings={settings} onChange={onChange} onClose={() => setOpen(false)} />
+        <FinSettingsDialog
+          settings={settings}
+          onChange={onChange}
+          coreSettings={coreSettings}
+          onCoreChange={onCoreChange}
+          onClose={() => setOpen(false)}
+        />
       )}
     </>
   );
@@ -1352,6 +1408,12 @@ function SettingsButton({
 
 export function FinApp() {
   const [settings, setSettings] = useState<FinSettings>(readFinSettings);
+  const [coreSettings, setCoreSettings] = useState<CoreSettings>(readCoreSettings);
+  const changeCoreSettings = useCallback((next: CoreSettings) => {
+    setCoreSettings(next);
+    writeCoreSettings(next);
+  }, []);
+  const [laminateInfoOpen, setLaminateInfoOpen] = useState(false);
   const changeSettings = useCallback((change: Partial<FinSettings>) => {
     setSettings((s) => {
       const next = withFinSettings(s, change);
@@ -1465,8 +1527,14 @@ export function FinApp() {
             onExport={setSaving}
             units={units}
             minThickness={settings.exportMin}
+            onCoreChange={changeCoreSettings}
           />
-          <SettingsButton settings={settings} onChange={changeSettings} />
+          <SettingsButton
+            settings={settings}
+            onChange={changeSettings}
+            coreSettings={coreSettings}
+            onCoreChange={changeCoreSettings}
+          />
           <a
             className="px-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             href="/docs/fin-designer"
@@ -1558,10 +1626,19 @@ export function FinApp() {
             onSection={setSection}
             onReset={resetView}
             units={units}
+            laminateSchedule={coreSettings.schedule ?? null}
+            onOpenLaminateInfo={() => setLaminateInfoOpen(true)}
           />
         </ViewPane>
         <Status units={units} minThickness={settings.exportMin} />
       </main>
+      {laminateInfoOpen && coreSettings.schedule && (
+        <LaminateInfoDialog
+          schedule={coreSettings.schedule}
+          onCancel={() => changeCoreSettings(CANCELLED_CORE)}
+          onClose={() => setLaminateInfoOpen(false)}
+        />
+      )}
       {saving && (
         <FinSaveDialog
           request={saving}
@@ -1578,7 +1655,13 @@ export function FinApp() {
           onClose={() => setPanelSetupOpen(false)}
         />
       )}
-      {flexOpen && <FlexDialogHost units={units} onClose={() => setFlexOpen(false)} />}
+      {flexOpen && (
+        <FlexDialogHost
+          units={units}
+          onApplyCoreSettings={changeCoreSettings}
+          onClose={() => setFlexOpen(false)}
+        />
+      )}
     </div>
   );
 }

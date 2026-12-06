@@ -22,13 +22,14 @@ import { useSyncedText } from '../use-numeric-field';
 import { finStore } from './fin-store';
 import { useFinState } from './use-fin';
 import {
+  CANCELLED_CORE,
   LAMINATE_MAX,
-  LAMINATE_MIN,
   LAMINATE_SIDES,
   readCoreSettings,
   writeCoreSettings,
   type CoreSettings,
 } from './CoreExportDialog';
+import { TunedLaminateNote } from './LaminateIndicator';
 import {
   GRID_OPTIONS,
   INCH_FRACTIONS,
@@ -136,18 +137,34 @@ const selectClass = 'h-8 rounded-md border border-input bg-background px-2 text-
 export function FinSettingsDialog({
   settings,
   onChange,
+  coreSettings,
+  onCoreChange,
   onClose,
 }: {
   settings: FinSettings;
   onChange: (change: Partial<FinSettings>) => void;
+  coreSettings?: CoreSettings;
+  onCoreChange?: (next: CoreSettings) => void;
   onClose: () => void;
 }) {
   const units = finLengthUnit(settings);
-  const [core, setCore] = useState<CoreSettings>(readCoreSettings);
-  const changeCore = (change: Partial<CoreSettings>) => {
-    const next = { ...core, ...change };
-    setCore(next);
+  const [localCore, setLocalCore] = useState<CoreSettings>(() => coreSettings ?? readCoreSettings());
+  const core = coreSettings ?? localCore;
+  const setCore = (next: CoreSettings) => {
+    setLocalCore(next);
     writeCoreSettings(next);
+    onCoreChange?.(next);
+  };
+  const changeCore = (change: Partial<CoreSettings>) => {
+    const next: CoreSettings = {
+      ...core,
+      ...change,
+      ...(change.thickness === 0 ? { schedule: null } : {}),
+    };
+    setCore(next);
+  };
+  const cancelLaminate = () => {
+    setCore(CANCELLED_CORE);
   };
   const { min, max } = FIN_EXPORT_MIN_THICKNESS;
   const grids = GRID_OPTIONS[settings.unit];
@@ -163,11 +180,14 @@ export function FinSettingsDialog({
       className="grid place-items-center p-4"
     >
       {/* Clicks inside the panel aren't backdrop clicks. */}
-      <Panel className="flex w-full max-w-md flex-col" onClick={(e) => e.stopPropagation()}>
+      <Panel
+        className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         <PanelHeader>
           <PanelTitle>File settings</PanelTitle>
         </PanelHeader>
-        <PanelBody className="space-y-5 text-sm">
+        <PanelBody className="space-y-5 overflow-y-auto text-sm">
           <p className="text-xs text-muted-foreground">
             Changes apply straight away. The panel is saved with the fin; the rest is remembered in
             this browser.
@@ -254,10 +274,13 @@ export function FinSettingsDialog({
           </Section>
 
           <Section title="Export core">
+            {core.schedule && (
+              <TunedLaminateNote schedule={core.schedule} onCancel={cancelLaminate} />
+            )}
             <ClampedLength
               label="Laminate thickness, per face"
               valueCm={core.thickness}
-              min={LAMINATE_MIN}
+              min={0}
               max={LAMINATE_MAX}
               units={units}
               extraDecimals={1}

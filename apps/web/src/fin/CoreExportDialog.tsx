@@ -24,16 +24,41 @@ import { readStored, writeStored } from '../persisted';
 /** Which faces the laminate goes on. */
 export type LaminateSides = 'outside' | 'inside' | 'both';
 
+/** Tuned sandwich laminate schedule saved from Flex / Stiffness. */
+export interface ActiveLaminateSchedule {
+  readonly coreLabel: string;
+  readonly scheduleLabel: string;
+  /** Cured laminate thickness per face (mm). */
+  readonly skinThicknessMm: number;
+  /** Modeled bench stiffness (kg / 10 mm*). */
+  readonly stiffnessKgPer10Mm: number;
+}
+
 export interface CoreSettings {
-  /** Laminate per face (cm). */
+  /** Laminate per face (cm). `0` means laminate has been cancelled / cleared. */
   readonly thickness: number;
   readonly sides: LaminateSides;
   /** The laminate wraps the tab too: thin its laminated faces. */
   readonly tab: boolean;
+  /** Active sandwich schedule from Flex / Stiffness, or `null`/omitted if none. */
+  readonly schedule?: ActiveLaminateSchedule | null;
 }
 
 /** One ply of 200 gsm unidirectional carbon is about 0.20–0.25 mm. */
-export const DEFAULT_CORE: CoreSettings = { thickness: 0.02, sides: 'both', tab: false };
+export const DEFAULT_CORE: CoreSettings = {
+  thickness: 0.02,
+  sides: 'both',
+  tab: false,
+  schedule: null,
+};
+
+/** Cleared core state used when cancelling a laminate schedule (returns thickness to 0). */
+export const CANCELLED_CORE: CoreSettings = {
+  thickness: 0,
+  sides: 'both',
+  tab: false,
+  schedule: null,
+};
 
 /** What the field accepts (cm): 0.05 mm up to 2 mm a face. */
 export const LAMINATE_MIN = 0.005;
@@ -53,16 +78,38 @@ export const laminateFor = ({ thickness, sides, tab }: CoreSettings): FinLaminat
 
 const CORE_KEY = 'bs.fin.core';
 
+const readSchedule = (v: unknown): ActiveLaminateSchedule | null => {
+  const s = v as Partial<ActiveLaminateSchedule> | null;
+  if (
+    !s ||
+    typeof s.coreLabel !== 'string' ||
+    typeof s.scheduleLabel !== 'string' ||
+    typeof s.skinThicknessMm !== 'number' ||
+    !Number.isFinite(s.skinThicknessMm) ||
+    s.skinThicknessMm <= 0 ||
+    typeof s.stiffnessKgPer10Mm !== 'number' ||
+    !Number.isFinite(s.stiffnessKgPer10Mm)
+  ) {
+    return null;
+  }
+  return {
+    coreLabel: s.coreLabel,
+    scheduleLabel: s.scheduleLabel,
+    skinThicknessMm: s.skinThicknessMm,
+    stiffnessKgPer10Mm: s.stiffnessKgPer10Mm,
+  };
+};
+
 /** Stored settings, or the defaults; settings saved before `tab` existed don't wrap it. */
 const readSettings = (v: unknown): CoreSettings => {
   const s = v as Partial<CoreSettings> | null;
-  const valid =
-    !!s &&
-    typeof s.thickness === 'number' &&
-    s.thickness >= LAMINATE_MIN &&
-    s.thickness <= LAMINATE_MAX &&
-    LAMINATE_SIDES.some((o) => o.value === s.sides);
-  return valid ? { thickness: s.thickness!, sides: s.sides!, tab: s.tab === true } : DEFAULT_CORE;
+  const thicknessOk =
+    typeof s?.thickness === 'number' &&
+    (s.thickness === 0 || (s.thickness >= LAMINATE_MIN && s.thickness <= LAMINATE_MAX));
+  const valid = !!s && thicknessOk && LAMINATE_SIDES.some((o) => o.value === s.sides);
+  if (!valid) return DEFAULT_CORE;
+  const schedule = s.thickness! > 0 ? readSchedule(s.schedule) : null;
+  return { thickness: s.thickness!, sides: s.sides!, tab: s.tab === true, schedule };
 };
 
 /** The core settings last used (or set in File settings), or the defaults. */
@@ -76,6 +123,7 @@ export function CoreExportDialog({
   units,
   pair,
   minThickness,
+  onSettingsChange,
   onExport,
   onClose,
 }: {
@@ -84,6 +132,8 @@ export function CoreExportDialog({
   pair: boolean;
   /** The exports' minimum thickness (cm): the core never goes under it. */
   minThickness: number;
+  /** Notify parent when core settings are saved on export. */
+  onSettingsChange?: (settings: CoreSettings) => void;
   onExport: (format: 'step' | 'stl', laminate: FinLaminate) => void;
   onClose: () => void;
 }) {
@@ -99,8 +149,19 @@ export function CoreExportDialog({
 
   const run = (format: 'step' | 'stl') => {
     if (!ok) return;
-    const settings: CoreSettings = { thickness: typed, sides, tab };
+    const matchesSchedule =
+      initial.schedule &&
+      Math.abs(typed - initial.schedule.skinThicknessMm / 10) < 1e-4 &&
+      sides === 'both' &&
+      tab;
+    const settings: CoreSettings = {
+      thickness: typed,
+      sides,
+      tab,
+      schedule: matchesSchedule ? initial.schedule : null,
+    };
     writeCoreSettings(settings);
+    onSettingsChange?.(settings);
     onExport(format, laminateFor(settings));
   };
 
