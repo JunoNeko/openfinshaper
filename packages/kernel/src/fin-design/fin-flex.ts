@@ -159,20 +159,36 @@ export const INFILL_MODULUS_FACTOR: Record<SandwichInfillPercent, number> = {
   30: 0.36,
 };
 
-/** 3D-printed filament core material for laminated sandwich fins (laminate wraps over tab). */
+/** Core material for laminated sandwich fins (3D-printed infill cores or solid phenolic cores). */
 export interface FinSandwichCore {
   readonly id: string;
   readonly label: string;
-  /** Solid (100% infill) wet-conditioned flexural modulus (GPa). */
+  /** Solid (100% infill) warp / isotropic flexural modulus (GPa). */
   readonly eSolidGPa: number;
+  /** Optional transverse (fill) flexural modulus (GPa) for orthotropic sheet cores like phenolic. */
+  readonly e2SolidGPa?: number;
+  /** Optional in-plane shear modulus G12 (GPa) for orthotropic sheet cores like phenolic. */
+  readonly g12SolidGPa?: number;
   /** In-plane Poisson's ratio ν. */
   readonly nu: number;
   /** Solid (100% infill) ultimate flexural strength (MPa). */
   readonly strengthMPa: number;
+  /** True for solid milled/sheet cores (e.g. linen phenolic) that do not have 3D-print infill tiers. */
+  readonly solidOnly?: boolean;
 }
 
-/** Built-in 3D-printed sandwich core filaments (ordered stiffest to most common). */
+/** Built-in sandwich core materials (linen phenolic sheet + 3D-printed filaments). */
 export const FIN_SANDWICH_CORES: readonly FinSandwichCore[] = [
+  {
+    id: 'phenolic-linen',
+    label: 'Linen / canvas phenolic',
+    eSolidGPa: 11.0,
+    e2SolidGPa: 9.5,
+    g12SolidGPa: 2.6,
+    nu: 0.26,
+    strengthMPa: 140,
+    solidOnly: true,
+  },
   { id: 'ppa-cf', label: 'PPA-CF (3D print)', eSolidGPa: 9.6, nu: 0.35, strengthMPa: 185 },
   { id: 'pps-cf', label: 'PPS-CF (3D print)', eSolidGPa: 7.2, nu: 0.35, strengthMPa: 155 },
   { id: 'pet-cf', label: 'PET-CF (3D print)', eSolidGPa: 5.2, nu: 0.36, strengthMPa: 115 },
@@ -208,6 +224,34 @@ export interface FinSkinCloth {
  * Properties anchored to Hexcel, Gurit, Toray T300/T700, and ASTM D7264 laminate datasheets.
  */
 export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
+  {
+    id: 'eglass-135-hand',
+    label: '4 oz (135 gsm) woven e-glass (hand)',
+    fiber: 'e-glass',
+    architecture: 'woven',
+    process: 'hand',
+    gsm: 135,
+    plyThicknessMm: 0.16,
+    e1GPa: 18.0,
+    e2GPa: 17.0,
+    g12GPa: 3.7,
+    nu12: 0.15,
+    strengthMPa: 305,
+  },
+  {
+    id: 'eglass-135-vac',
+    label: '4 oz (135 gsm) woven e-glass (vac)',
+    fiber: 'e-glass',
+    architecture: 'woven',
+    process: 'vac',
+    gsm: 135,
+    plyThicknessMm: 0.13,
+    e1GPa: 22.0,
+    e2GPa: 21.0,
+    g12GPa: 4.4,
+    nu12: 0.14,
+    strengthMPa: 365,
+  },
   {
     id: 'eglass-200-hand',
     label: '200 gsm woven e-glass (hand)',
@@ -341,15 +385,19 @@ export const createSandwichLayup = (
   infillPercent: SandwichInfillPercent,
   skin: FinSkinCloth,
   pliesPerSide: number,
-): FinSandwichLayup => ({
-  id: `${core.id}__${infillPercent}__${skin.id}__${pliesPerSide}`,
-  core,
-  infillPercent,
-  skin,
-  pliesPerSide,
-  skinThicknessMm: Number((skin.plyThicknessMm * pliesPerSide).toFixed(2)),
-  label: `${infillPercent}% infill - ${pliesPerSide} × ${skin.label}`,
-});
+): FinSandwichLayup => {
+  const effectiveInfill: SandwichInfillPercent = core.solidOnly ? 100 : infillPercent;
+  const prefix = core.solidOnly ? 'Solid core' : `${effectiveInfill}% infill`;
+  return {
+    id: `${core.id}__${effectiveInfill}__${skin.id}__${pliesPerSide}`,
+    core,
+    infillPercent: effectiveInfill,
+    skin,
+    pliesPerSide,
+    skinThicknessMm: Number((skin.plyThicknessMm * pliesPerSide).toFixed(2)),
+    label: `${prefix} - ${pliesPerSide} × ${skin.label}`,
+  };
+};
 
 /** One ranked laminate schedule candidate for a selected sandwich core and target stiffness. */
 export interface SandwichScheduleCandidate {
@@ -809,23 +857,26 @@ export interface PlateSandwichSpec {
   readonly skinThicknessM: number;
 }
 
-/** Convert a sandwich core + infill tier into its effective isotropic `FinFlexMaterial`. */
+/** Convert a sandwich core + infill tier into its effective `FinFlexMaterial`. */
 export const sandwichCoreMaterial = (
   core: FinSandwichCore,
   infillPercent: SandwichInfillPercent,
 ): FinFlexMaterial => {
-  const factor = INFILL_MODULUS_FACTOR[infillPercent];
-  const e = core.eSolidGPa * factor;
-  const g = e / (2 * (1 + core.nu));
+  const effectiveInfill: SandwichInfillPercent = core.solidOnly ? 100 : infillPercent;
+  const factor = INFILL_MODULUS_FACTOR[effectiveInfill];
+  const e1 = core.eSolidGPa * factor;
+  const e2 = (core.e2SolidGPa ?? core.eSolidGPa) * factor;
+  const g12 =
+    core.g12SolidGPa !== undefined ? core.g12SolidGPa * factor : e1 / (2 * (1 + core.nu));
   return {
-    id: `${core.id}-${infillPercent}`,
-    label: `${core.label} (${infillPercent}% infill)`,
-    e1GPa: e,
-    e2GPa: e,
-    g12GPa: g,
+    id: `${core.id}-${effectiveInfill}`,
+    label: core.solidOnly ? core.label : `${core.label} (${effectiveInfill}% infill)`,
+    e1GPa: e1,
+    e2GPa: e2,
+    g12GPa: g12,
     nu12: core.nu,
     strengthMPa: core.strengthMPa * factor,
-    woven: false,
+    woven: core.e2SolidGPa !== undefined,
   };
 };
 
@@ -1655,7 +1706,11 @@ export const recommendSandwichSchedules = (
   let minK = Infinity;
   let maxK = -Infinity;
 
-  for (const infill of SANDWICH_INFILL_OPTIONS) {
+  const infills: readonly SandwichInfillPercent[] = core.solidOnly
+    ? [100]
+    : SANDWICH_INFILL_OPTIONS;
+
+  for (const infill of infills) {
     for (const skin of FIN_SKIN_CLOTHS) {
       const plyOptions = skin.fiber === 'carbon' ? [1, 2] : [1, 2, 3];
       for (const plies of plyOptions) {
@@ -1689,11 +1744,27 @@ export const recommendSandwichSchedules = (
   const tolPrimary = Math.max(2.5, targetNPerMm * 0.35);
   const tolAlt = Math.max(2.0, targetNPerMm * 0.25);
 
-  // Pick the closest candidate in each infill tier (100%, 50%, 30%) when reasonably close.
-  for (const infill of SANDWICH_INFILL_OPTIONS) {
-    const bestForInfill = all.filter((c) => c.layup.infillPercent === infill).sort(compareErr)[0];
-    if (bestForInfill && (bestForInfill.absErr <= tolPrimary || chosenMap.size < 3)) {
-      chosenMap.set(bestForInfill.layup.id, bestForInfill);
+  if (core.solidOnly) {
+    // Solid sheet core (e.g. linen phenolic): diversify across distinct skin cloth weights & fibers
+    // rather than repeating near-identical hand/vac variants of the same cloth.
+    const usedBuckets = new Set<string>([
+      `${globalBest.layup.skin.fiber}-${globalBest.layup.skin.architecture}-${globalBest.layup.skin.gsm}`,
+    ]);
+    for (const cand of sortedAll) {
+      if (chosenMap.size >= 4) break;
+      const bucket = `${cand.layup.skin.fiber}-${cand.layup.skin.architecture}-${cand.layup.skin.gsm}`;
+      if (!usedBuckets.has(bucket)) {
+        usedBuckets.add(bucket);
+        chosenMap.set(cand.layup.id, cand);
+      }
+    }
+  } else {
+    // Pick the closest candidate in each infill tier (100%, 50%, 30%) when reasonably close.
+    for (const infill of infills) {
+      const bestForInfill = all.filter((c) => c.layup.infillPercent === infill).sort(compareErr)[0];
+      if (bestForInfill && (bestForInfill.absErr <= tolPrimary || chosenMap.size < 3)) {
+        chosenMap.set(bestForInfill.layup.id, bestForInfill);
+      }
     }
   }
 

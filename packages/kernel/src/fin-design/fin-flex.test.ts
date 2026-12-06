@@ -432,4 +432,26 @@ describe('3D-printed core + composite skin sandwich CLT solver & recommender', (
     expect(Math.abs(tuned.achievedNPerMm - 14.0) / 14.0).toBeLessThan(0.05);
     expect(validateFinDesign(tuned.design)).toEqual([]);
   });
+
+  it('supports solid linen/canvas phenolic sandwich core with 4 oz (135 gsm) e-glass skins', () => {
+    const fin = defaultFinDesign('side', 'left');
+    const phenolicCore = FIN_SANDWICH_CORES.find((c) => c.id === 'phenolic-linen')!;
+    const glass4oz = FIN_SKIN_CLOTHS.find((s) => s.id === 'eglass-135-hand')!;
+    expect(phenolicCore.solidOnly).toBe(true);
+    expect(glass4oz.gsm).toBe(135);
+
+    const solidPhenolic = FIN_FLEX_MATERIALS.find((m) => m.id === 'phenolic-linen')!;
+    const kBare = analyzeFinFlex(fin, { material: solidPhenolic, weaveAngleDeg: 0 }).stiffnessNPerMm;
+    const layup4oz = createSandwichLayup(phenolicCore, 100, glass4oz, 1);
+    const k4oz = analyzeFinFlex(fin, { sandwich: layup4oz }).stiffnessNPerMm;
+    expect(k4oz).toBeGreaterThan(kBare);
+    expect(layup4oz.label).toMatch(/^Solid core - 1 × 4 oz \(135 gsm\) woven e-glass/);
+
+    const rec = recommendSandwichSchedules(fin, k4oz, phenolicCore);
+    expect(rec.withinRange).toBe(true);
+    expect(rec.candidates.every((c) => c.layup.infillPercent === 100)).toBe(true);
+    expect(rec.candidates.some((c) => c.layup.skin.gsm === 135 && c.layup.pliesPerSide === 1)).toBe(
+      true,
+    );
+  });
 });

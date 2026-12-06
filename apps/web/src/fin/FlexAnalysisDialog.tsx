@@ -1103,7 +1103,11 @@ export function FlexAnalysisDialog({
                 <optgroup label="Sandwich">
                   {FIN_SANDWICH_CORES.map((core) => (
                     <option key={core.id} value={`${SANDWICH_VALUE_PREFIX}${core.id}`}>
-                      {core.label} ({core.eSolidGPa} GPa)
+                      {core.label} (
+                      {core.e2SolidGPa !== undefined
+                        ? `${core.eSolidGPa}/${core.e2SolidGPa} GPa`
+                        : `${core.eSolidGPa} GPa`}
+                      )
                     </option>
                   ))}
                 </optgroup>
@@ -1127,9 +1131,13 @@ export function FlexAnalysisDialog({
                       const prevInfill =
                         idx > 0 ? sandwichRec.candidates[idx - 1]!.layup.infillPercent : null;
                       const sameInfillAsPrev = prevInfill === cand.layup.infillPercent;
-                      const scheduleText = sameInfillAsPrev
-                        ? `or ${cand.layup.pliesPerSide} × ${cand.layup.skin.label}`
-                        : `${cand.layup.infillPercent}% infill - ${cand.layup.pliesPerSide} × ${cand.layup.skin.label}`;
+                      const scheduleText = cand.layup.core.solidOnly
+                        ? idx === 0
+                          ? `Solid core - ${cand.layup.pliesPerSide} × ${cand.layup.skin.label}`
+                          : `or ${cand.layup.pliesPerSide} × ${cand.layup.skin.label}`
+                        : sameInfillAsPrev
+                          ? `or ${cand.layup.pliesPerSide} × ${cand.layup.skin.label}`
+                          : `${cand.layup.infillPercent}% infill - ${cand.layup.pliesPerSide} × ${cand.layup.skin.label}`;
                       const achievedKg = nPerMmToKgPer10Mm(cand.stiffnessNPerMm);
                       return (
                         <button

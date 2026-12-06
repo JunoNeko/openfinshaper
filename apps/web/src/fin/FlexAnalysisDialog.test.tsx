@@ -88,5 +88,11 @@ describe('<FlexAnalysisDialog />', () => {
     expect(other.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('img', { name: /Fin flex heatmap for / })).toBeTruthy();
     expect(screen.getByText(/laminate wraps over tab/)).toBeTruthy();
+
+    // Selecting solid linen phenolic sandwich core shows Solid core schedules (no 30%/50% infill).
+    fireEvent.change(select, { target: { value: 'sandwich:phenolic-linen' } });
+    const phenoGroup = screen.getByRole('radiogroup', { name: 'Laminate schedule candidates' });
+    expect(phenoGroup.textContent).toMatch(/Solid core - /);
+    expect(phenoGroup.textContent).not.toMatch(/50% infill|30% infill/);
   });
 });
