@@ -64,4 +64,29 @@ describe('<FlexAnalysisDialog />', () => {
     expect(screen.getByText(/Chopped-CF 3D-printed filament is quasi-isotropic/)).toBeTruthy();
     expect(screen.queryByRole('radiogroup', { name: 'Weave angle' })).toBeNull();
   });
+
+  it('groups Solid and Sandwich materials and lists selectable laminate schedules for sandwich cores', () => {
+    const fin = defaultFinDesign('side', 'left');
+    act(() => finStore.getState().load(fin));
+    render(<FlexAnalysisDialog design={fin} units={mm} onClose={() => {}} />);
+
+    const select = screen.getByLabelText('Laminate material');
+    const groups = Array.from(select.querySelectorAll('optgroup')).map((g) => g.label);
+    expect(groups).toEqual(['Solid', 'Sandwich']);
+
+    fireEvent.change(select, { target: { value: 'sandwich:ppa-cf' } });
+    expect(screen.queryByRole('radiogroup', { name: 'Weave angle' })).toBeNull();
+
+    const group = screen.getByRole('radiogroup', { name: 'Laminate schedule candidates' });
+    const radios = Array.from(group.querySelectorAll('[role="radio"]'));
+    expect(radios.length).toBeGreaterThanOrEqual(3);
+    expect(radios.some((r) => r.getAttribute('aria-checked') === 'true')).toBe(true);
+
+    // Selecting an alternate candidate updates the active radio and live heatmap.
+    const other = radios.find((r) => r.getAttribute('aria-checked') === 'false')!;
+    fireEvent.click(other);
+    expect(other.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('img', { name: /Fin flex heatmap for / })).toBeTruthy();
+    expect(screen.getByText(/laminate wraps over tab/)).toBeTruthy();
+  });
 });

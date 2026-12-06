@@ -16,11 +16,15 @@
 import {
   analyzeFinFlex,
   FIN_FLEX_MATERIALS,
+  FIN_SANDWICH_CORES,
   G10_MATERIAL,
+  recommendSandwichSchedules,
   recommendWeaveAngle,
   tuneDesignForStiffness,
   type FinDesign,
   type FinFlexAnalysis,
+  type FinSandwichCore,
+  type FinSandwichLayup,
   type FlexDesignAdjustStrategy,
   type WeaveSweepPoint,
 } from '@openshaper/kernel';
@@ -346,7 +350,11 @@ function HeroFinFlexSvg({
       viewBox={`0 0 ${VB_W} ${VB_H}`}
       className="h-auto max-h-[370px] w-full"
       role="img"
-      aria-label={`Fin flex heatmap at ${weaveAngleDeg}° weave, ${nPerMmToKgPer10Mm(analysis.stiffnessNPerMm).toFixed(1)} kg per 10 mm`}
+      aria-label={
+        analysis.sandwich
+          ? `Fin flex heatmap for ${analysis.sandwich.label}, ${nPerMmToKgPer10Mm(analysis.stiffnessNPerMm).toFixed(1)} kg per 10 mm`
+          : `Fin flex heatmap at ${weaveAngleDeg}° weave, ${nPerMmToKgPer10Mm(analysis.stiffnessNPerMm).toFixed(1)} kg per 10 mm`
+      }
     >
       <defs>
         <clipPath id="hero-fin-flex-outline-clip">
@@ -749,6 +757,14 @@ function WeaveSweepSvg({
   );
 }
 
+const SANDWICH_VALUE_PREFIX = 'sandwich:';
+
+const parseSandwichCore = (value: string): FinSandwichCore | null => {
+  if (!value.startsWith(SANDWICH_VALUE_PREFIX)) return null;
+  const id = value.slice(SANDWICH_VALUE_PREFIX.length);
+  return FIN_SANDWICH_CORES.find((c) => c.id === id) ?? null;
+};
+
 /** Pick whichever of ±45° gives better wash-out twist on this fin's rake. */
 const bestBias45 = (
   design: FinDesign,
@@ -773,6 +789,7 @@ export function FlexAnalysisDialog({
   const [targetKgPer10Mm, setTargetKgPer10Mm] = useState<number>(11);
   const [showRefChart, setShowRefChart] = useState<boolean>(false);
   const [materialId, setMaterialId] = useState<string>(G10_MATERIAL.id);
+  const [selectedSandwichId, setSelectedSandwichId] = useState<string | null>(null);
   const [weaveChoice, setWeaveChoice] = useState<WeaveChoice>(() => {
     const saved = design.weaveAngle ?? 0;
     if (saved === 0) return '90-0';
@@ -796,18 +813,41 @@ export function FlexAnalysisDialog({
   const loadN = loadKg * N_PER_KG;
   const targetNPerMm = kgPer10MmToNPerMm(targetKgPer10Mm);
 
+  const sandwichCore = useMemo(() => parseSandwichCore(materialId), [materialId]);
+  const isSandwich = sandwichCore !== null;
+
   const material = useMemo(
     () => FIN_FLEX_MATERIALS.find((m) => m.id === materialId) ?? G10_MATERIAL,
     [materialId],
   );
-  const isWoven = material.woven !== false;
+  const isWoven = !isSandwich && material.woven !== false;
 
   const recommendation = useMemo(
-    () => recommendWeaveAngle(design, targetNPerMm, { material, loadN }),
-    [design, targetNPerMm, material, loadN],
+    () =>
+      isWoven
+        ? recommendWeaveAngle(design, targetNPerMm, { material, loadN })
+        : recommendWeaveAngle(design, targetNPerMm, { material: G10_MATERIAL, loadN }),
+    [design, targetNPerMm, material, loadN, isWoven],
   );
 
-  const autoBias45 = useMemo(() => bestBias45(design, material, loadN), [design, material, loadN]);
+  const sandwichRec = useMemo(
+    () => (sandwichCore ? recommendSandwichSchedules(design, targetNPerMm, sandwichCore) : null),
+    [design, targetNPerMm, sandwichCore],
+  );
+
+  const activeSandwichLayup: FinSandwichLayup | undefined = useMemo(() => {
+    if (!sandwichRec || sandwichRec.candidates.length === 0) return undefined;
+    const chosen =
+      sandwichRec.candidates.find((c) => c.layup.id === selectedSandwichId) ??
+      sandwichRec.candidates.find((c) => c.layup.id === sandwichRec.recommendedId) ??
+      sandwichRec.candidates[0];
+    return chosen?.layup;
+  }, [sandwichRec, selectedSandwichId]);
+
+  const autoBias45 = useMemo(
+    () => (isWoven ? bestBias45(design, material, loadN) : 45),
+    [design, material, loadN, isWoven],
+  );
   const effectiveBias45 = biasSign ?? autoBias45;
 
   const activeWeave = !isWoven
@@ -823,18 +863,31 @@ export function FlexAnalysisDialog({
       tuneDesignForStiffness(design, targetNPerMm, activeWeave, {
         strategy: adjustStrategy,
         material,
+        sandwich: activeSandwichLayup,
         loadN,
       }),
-    [design, targetNPerMm, activeWeave, adjustStrategy, material, loadN],
+    [design, targetNPerMm, activeWeave, adjustStrategy, material, activeSandwichLayup, loadN],
   );
 
   const currentAnalysis = useMemo(
-    () => analyzeFinFlex(design, { material, weaveAngleDeg: activeWeave, loadN }),
-    [design, material, activeWeave, loadN],
+    () =>
+      analyzeFinFlex(design, {
+        material,
+        sandwich: activeSandwichLayup,
+        weaveAngleDeg: activeWeave,
+        loadN,
+      }),
+    [design, material, activeSandwichLayup, activeWeave, loadN],
   );
   const tunedAnalysis = useMemo(
-    () => analyzeFinFlex(tuning.design, { material, weaveAngleDeg: activeWeave, loadN }),
-    [tuning.design, material, activeWeave, loadN],
+    () =>
+      analyzeFinFlex(tuning.design, {
+        material,
+        sandwich: activeSandwichLayup,
+        weaveAngleDeg: activeWeave,
+        loadN,
+      }),
+    [tuning.design, material, activeSandwichLayup, activeWeave, loadN],
   );
 
   const analysis = previewTarget === 'tuned' ? tunedAnalysis : currentAnalysis;
@@ -842,7 +895,7 @@ export function FlexAnalysisDialog({
   const tunedStiffnessKg = nPerMmToKgPer10Mm(tuning.achievedNPerMm);
 
   const savedWeave = design.weaveAngle ?? 0;
-  const weaveUnsaved = activeWeave !== savedWeave;
+  const weaveUnsaved = isWoven && activeWeave !== savedWeave;
 
   const applyWeaveOnly = () => {
     finStore.getState().setWeaveAngle(activeWeave);
@@ -858,7 +911,9 @@ export function FlexAnalysisDialog({
     const ok = finStore.getState().applyFlexDesign(tuning.design, label);
     if (ok) {
       setAppliedMsg(
-        `Applied tuned taper & ${fmtSignedDeg(activeWeave)} weave (${tunedStiffnessKg.toFixed(1)} kg / 10 mm*). Cmd/Ctrl+Z to undo.`,
+        activeSandwichLayup
+          ? `Applied tuned taper for ${activeSandwichLayup.label} (${tunedStiffnessKg.toFixed(1)} kg / 10 mm*). Cmd/Ctrl+Z to undo.`
+          : `Applied tuned taper & ${fmtSignedDeg(activeWeave)} weave (${tunedStiffnessKg.toFixed(1)} kg / 10 mm*). Cmd/Ctrl+Z to undo.`,
       );
     }
   };
@@ -890,8 +945,12 @@ export function FlexAnalysisDialog({
         </PanelHeader>
 
         <PanelBody className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto p-0 md:grid-cols-[316px_1fr]">
-          {/* LEFT SIDEBAR: 4 generously spaced steps */}
-          <aside className="flex flex-col justify-between gap-7 border-b border-border bg-muted/15 px-5 py-6 md:border-b-0 md:border-r">
+          {/* LEFT SIDEBAR: 4 steps */}
+          <aside
+            className={`flex flex-col justify-between border-b border-border bg-muted/15 px-5 md:border-b-0 md:border-r md:overflow-y-auto ${
+              isSandwich ? 'gap-4 py-4' : 'gap-7 py-6'
+            }`}
+          >
             {/* Step 1: Select lateral load */}
             <section className="space-y-1.5">
               <StepHeader num={1} title="Select lateral load" value={loadLabel} />
@@ -947,6 +1006,7 @@ export function FlexAnalysisDialog({
                 value={stiffnessSliderPos}
                 onChange={(pos) => {
                   setTargetKgPer10Mm(MAX_TARGET_KG + MIN_TARGET_KG - pos);
+                  setSelectedSandwichId(null);
                   setAppliedMsg(null);
                 }}
                 trackGradient="linear-gradient(90deg, #1d4ed8 0%, #0ea5e9 34%, #10b981 62%, #f59e0b 100%)"
@@ -985,6 +1045,7 @@ export function FlexAnalysisDialog({
                           onClick={() => {
                             setLoadKg(row.loadKg);
                             setTargetKgPer10Mm(row.targetKg);
+                            setSelectedSandwichId(null);
                             setAppliedMsg(null);
                           }}
                           className="cursor-pointer border-b border-border/50 last:border-b-0 hover:bg-muted/60"
@@ -1004,12 +1065,12 @@ export function FlexAnalysisDialog({
               )}
             </section>
 
-            {/* Step 3: Select fin material & weave angle */}
+            {/* Step 3: Select fin material & weave / sandwich schedule */}
             <section className="relative z-20 space-y-2.5">
               <StepHeader
                 num={3}
                 title="Select fin material"
-                value={isWoven ? fmtSignedDeg(activeWeave) : '3D print'}
+                value={isSandwich ? 'Sandwich' : isWoven ? fmtSignedDeg(activeWeave) : '3D print'}
               />
               <select
                 aria-label="Laminate material"
@@ -1017,23 +1078,116 @@ export function FlexAnalysisDialog({
                 onChange={(e) => {
                   const nextId = e.target.value;
                   setMaterialId(nextId);
+                  setSelectedSandwichId(null);
                   setAppliedMsg(null);
+                  const nextSandwich = parseSandwichCore(nextId);
                   const nextMat = FIN_FLEX_MATERIALS.find((m) => m.id === nextId);
-                  if (nextMat?.woven === false) {
+                  if (nextSandwich || nextMat?.woven === false) {
                     setRecommendOpen(false);
                     if (secondaryChart === 'weave-curve') setSecondaryChart('deflected');
+                  }
+                  if (nextSandwich) {
+                    setPreviewTarget('current');
                   }
                 }}
                 className="w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs text-foreground"
               >
-                {FIN_FLEX_MATERIALS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} ({m.woven === false ? `${m.e1GPa} GPa` : `${m.e1GPa}/${m.e2GPa} GPa`})
-                  </option>
-                ))}
+                <optgroup label="Solid">
+                  {FIN_FLEX_MATERIALS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label} (
+                      {m.woven === false ? `${m.e1GPa} GPa` : `${m.e1GPa}/${m.e2GPa} GPa`})
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Sandwich">
+                  {FIN_SANDWICH_CORES.map((core) => (
+                    <option key={core.id} value={`${SANDWICH_VALUE_PREFIX}${core.id}`}>
+                      {core.label} ({core.eSolidGPa} GPa)
+                    </option>
+                  ))}
+                </optgroup>
               </select>
 
-              {isWoven ? (
+              {isSandwich && sandwichRec ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <span>Laminate candidates</span>
+                    <span className="normal-case font-normal tracking-normal">
+                      per side · over tab
+                    </span>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Laminate schedule candidates"
+                    className="space-y-1"
+                  >
+                    {sandwichRec.candidates.map((cand, idx) => {
+                      const active = activeSandwichLayup?.id === cand.layup.id;
+                      const prevInfill =
+                        idx > 0 ? sandwichRec.candidates[idx - 1]!.layup.infillPercent : null;
+                      const sameInfillAsPrev = prevInfill === cand.layup.infillPercent;
+                      const scheduleText = sameInfillAsPrev
+                        ? `or ${cand.layup.pliesPerSide} × ${cand.layup.skin.label}`
+                        : `${cand.layup.infillPercent}% infill - ${cand.layup.pliesPerSide} × ${cand.layup.skin.label}`;
+                      const achievedKg = nPerMmToKgPer10Mm(cand.stiffnessNPerMm);
+                      return (
+                        <button
+                          key={cand.layup.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setSelectedSandwichId(cand.layup.id);
+                            setPreviewTarget('current');
+                            setAppliedMsg(null);
+                          }}
+                          className={`w-full rounded-md border px-2.5 py-1 text-left transition-colors ${
+                            active
+                              ? 'border-sky-400/80 bg-sky-500/12 text-foreground shadow-sm'
+                              : 'border-border/70 bg-background/50 text-foreground/85 hover:border-border hover:bg-muted/40'
+                          }`}
+                        >
+                          <div className="text-[11px] font-medium leading-tight">{scheduleText}</div>
+                          <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] leading-tight tabular-nums text-muted-foreground">
+                            <span>{cand.layup.skinThicknessMm.toFixed(2)} mm/side</span>
+                            <span className="flex items-center gap-1.5">
+                              {cand.isBestMatch && (
+                                <span className="rounded bg-emerald-500/15 px-1 text-[9px] font-semibold uppercase tracking-wide text-emerald-300">
+                                  Closest
+                                </span>
+                              )}
+                              <span
+                                className={
+                                  active
+                                    ? 'font-semibold text-sky-300'
+                                    : 'font-medium text-foreground/80'
+                                }
+                              >
+                                {achievedKg.toFixed(1)} kg / 10 mm*
+                              </span>
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {!sandwichRec.withinRange && (
+                    <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-200">
+                      <AlertTriangle
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        Skin-only range:{' '}
+                        {nPerMmToKgPer10Mm(sandwichRec.achievableMinNPerMm).toFixed(1)}–
+                        {nPerMmToKgPer10Mm(sandwichRec.achievableMaxNPerMm).toFixed(1)} kg / 10
+                        mm* — adjust thickness in Step 4 below.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : isWoven ? (
                 <>
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -1344,8 +1498,9 @@ export function FlexAnalysisDialog({
 
         <div className="flex items-center justify-between border-t border-border px-5 py-2.5 text-xs text-muted-foreground">
           <span>
-            2D orthotropic Kirchhoff plate model (clamped on {design.base} tab) · nominal laminate
-            properties.
+            {isSandwich
+              ? `2D orthotropic CLT sandwich plate model (clamped on ${design.base} tab · laminate wraps over tab) · nominal epoxy laminate properties.`
+              : `2D orthotropic Kirchhoff plate model (clamped on ${design.base} tab) · nominal laminate properties.`}
           </span>
           <Button size="sm" variant="secondary" onClick={onClose}>
             Done

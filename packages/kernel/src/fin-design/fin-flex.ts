@@ -140,6 +140,237 @@ export const FIN_FLEX_MATERIALS: readonly FinFlexMaterial[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// 3D-printed core + epoxy composite skin sandwich materials (CLT)
+// ---------------------------------------------------------------------------
+
+/** Supported cellular core infill percentages for 3D-printed sandwich cores. */
+export type SandwichInfillPercent = 30 | 50 | 100;
+
+export const SANDWICH_INFILL_OPTIONS: readonly SandwichInfillPercent[] = [100, 50, 30];
+
+/**
+ * Effective core flexural modulus scaling for gyroid/cubic cellular infill with 2–3 perimeter walls.
+ * 100% = solid core; 50% and 30% follow Gibson-Ashby cellular bending scaling + shell contribution.
+ */
+export const INFILL_MODULUS_FACTOR: Record<SandwichInfillPercent, number> = {
+  100: 1.0,
+  50: 0.6,
+  30: 0.36,
+};
+
+/** 3D-printed filament core material for laminated sandwich fins (laminate wraps over tab). */
+export interface FinSandwichCore {
+  readonly id: string;
+  readonly label: string;
+  /** Solid (100% infill) wet-conditioned flexural modulus (GPa). */
+  readonly eSolidGPa: number;
+  /** In-plane Poisson's ratio ν. */
+  readonly nu: number;
+  /** Solid (100% infill) ultimate flexural strength (MPa). */
+  readonly strengthMPa: number;
+}
+
+/** Built-in 3D-printed sandwich core filaments (ordered stiffest to most common). */
+export const FIN_SANDWICH_CORES: readonly FinSandwichCore[] = [
+  { id: 'ppa-cf', label: 'PPA-CF (3D print)', eSolidGPa: 9.6, nu: 0.35, strengthMPa: 185 },
+  { id: 'pps-cf', label: 'PPS-CF (3D print)', eSolidGPa: 7.2, nu: 0.35, strengthMPa: 155 },
+  { id: 'pet-cf', label: 'PET-CF (3D print)', eSolidGPa: 5.2, nu: 0.36, strengthMPa: 115 },
+  { id: 'pla', label: 'PLA (3D print)', eSolidGPa: 3.0, nu: 0.35, strengthMPa: 55 },
+  { id: 'petg', label: 'PETG (3D print)', eSolidGPa: 2.1, nu: 0.37, strengthMPa: 45 },
+  { id: 'asa', label: 'ASA / ABS (3D print)', eSolidGPa: 2.0, nu: 0.36, strengthMPa: 48 },
+];
+
+/** Epoxy-matrix reinforcing cloth applied symmetrically to both faces of a sandwich fin core. */
+export interface FinSkinCloth {
+  readonly id: string;
+  readonly label: string;
+  readonly fiber: 'e-glass' | 'carbon';
+  readonly architecture: 'woven' | 'ud';
+  readonly process: 'hand' | 'vac';
+  readonly gsm: number;
+  /** Cured thickness per ply on one side of the fin (mm). */
+  readonly plyThicknessMm: number;
+  /** Longitudinal (warp / UD fiber axis) flexural modulus (GPa). */
+  readonly e1GPa: number;
+  /** Transverse (fill / cross-fiber) flexural modulus (GPa). */
+  readonly e2GPa: number;
+  /** In-plane shear modulus G12 (GPa). */
+  readonly g12GPa: number;
+  /** Major Poisson's ratio ν12. */
+  readonly nu12: number;
+  /** Ultimate flexural strength along primary fiber direction (MPa). */
+  readonly strengthMPa: number;
+}
+
+/**
+ * Curated epoxy/E-glass and epoxy/carbon skin laminates (hand wet-layup ~40% Vf, vacuum bag ~52% Vf).
+ * Properties anchored to Hexcel, Gurit, Toray T300/T700, and ASTM D7264 laminate datasheets.
+ */
+export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
+  {
+    id: 'eglass-200-hand',
+    label: '200 gsm woven e-glass (hand)',
+    fiber: 'e-glass',
+    architecture: 'woven',
+    process: 'hand',
+    gsm: 200,
+    plyThicknessMm: 0.22,
+    e1GPa: 18.5,
+    e2GPa: 17.5,
+    g12GPa: 3.9,
+    nu12: 0.14,
+    strengthMPa: 325,
+  },
+  {
+    id: 'eglass-200-vac',
+    label: '200 gsm woven e-glass (vac)',
+    fiber: 'e-glass',
+    architecture: 'woven',
+    process: 'vac',
+    gsm: 200,
+    plyThicknessMm: 0.18,
+    e1GPa: 22.5,
+    e2GPa: 21.5,
+    g12GPa: 4.5,
+    nu12: 0.14,
+    strengthMPa: 380,
+  },
+  {
+    id: 'eglass-300-ud-hand',
+    label: '300 gsm e-glass unidirectional (hand)',
+    fiber: 'e-glass',
+    architecture: 'ud',
+    process: 'hand',
+    gsm: 300,
+    plyThicknessMm: 0.27,
+    e1GPa: 37.0,
+    e2GPa: 9.0,
+    g12GPa: 3.1,
+    nu12: 0.28,
+    strengthMPa: 675,
+  },
+  {
+    id: 'eglass-300-ud-vac',
+    label: '300 gsm e-glass unidirectional (vac)',
+    fiber: 'e-glass',
+    architecture: 'ud',
+    process: 'vac',
+    gsm: 300,
+    plyThicknessMm: 0.21,
+    e1GPa: 44.0,
+    e2GPa: 11.0,
+    g12GPa: 4.1,
+    nu12: 0.27,
+    strengthMPa: 825,
+  },
+  {
+    id: 'carbon-200-hand',
+    label: '200 gsm carbon woven (hand)',
+    fiber: 'carbon',
+    architecture: 'woven',
+    process: 'hand',
+    gsm: 200,
+    plyThicknessMm: 0.26,
+    e1GPa: 55.0,
+    e2GPa: 55.0,
+    g12GPa: 4.1,
+    nu12: 0.08,
+    strengthMPa: 560,
+  },
+  {
+    id: 'carbon-200-vac',
+    label: '200 gsm carbon woven (vac)',
+    fiber: 'carbon',
+    architecture: 'woven',
+    process: 'vac',
+    gsm: 200,
+    plyThicknessMm: 0.21,
+    e1GPa: 65.0,
+    e2GPa: 65.0,
+    g12GPa: 4.8,
+    nu12: 0.07,
+    strengthMPa: 710,
+  },
+  {
+    id: 'carbon-200-ud-hand',
+    label: '200 gsm carbon unidirectional (hand)',
+    fiber: 'carbon',
+    architecture: 'ud',
+    process: 'hand',
+    gsm: 200,
+    plyThicknessMm: 0.16,
+    e1GPa: 105.0,
+    e2GPa: 8.0,
+    g12GPa: 4.0,
+    nu12: 0.28,
+    strengthMPa: 1150,
+  },
+  {
+    id: 'carbon-200-ud-vac',
+    label: '200 gsm carbon unidirectional (vac)',
+    fiber: 'carbon',
+    architecture: 'ud',
+    process: 'vac',
+    gsm: 200,
+    plyThicknessMm: 0.12,
+    e1GPa: 130.0,
+    e2GPa: 9.0,
+    g12GPa: 5.0,
+    nu12: 0.28,
+    strengthMPa: 1450,
+  },
+];
+
+/** Complete symmetric sandwich layup specification (3D-printed core + skins wrapping over tab). */
+export interface FinSandwichLayup {
+  readonly id: string;
+  readonly core: FinSandwichCore;
+  readonly infillPercent: SandwichInfillPercent;
+  readonly skin: FinSkinCloth;
+  readonly pliesPerSide: number;
+  /** Total cured skin thickness per face of the fin (mm). */
+  readonly skinThicknessMm: number;
+  /** Human-readable schedule summary, e.g. `100% infill - 1 × 200 gsm woven e-glass (vac)`. */
+  readonly label: string;
+}
+
+/** Construct a canonical `FinSandwichLayup` from core, infill, skin cloth, and plies per side. */
+export const createSandwichLayup = (
+  core: FinSandwichCore,
+  infillPercent: SandwichInfillPercent,
+  skin: FinSkinCloth,
+  pliesPerSide: number,
+): FinSandwichLayup => ({
+  id: `${core.id}__${infillPercent}__${skin.id}__${pliesPerSide}`,
+  core,
+  infillPercent,
+  skin,
+  pliesPerSide,
+  skinThicknessMm: Number((skin.plyThicknessMm * pliesPerSide).toFixed(2)),
+  label: `${infillPercent}% infill - ${pliesPerSide} × ${skin.label}`,
+});
+
+/** One ranked laminate schedule candidate for a selected sandwich core and target stiffness. */
+export interface SandwichScheduleCandidate {
+  readonly layup: FinSandwichLayup;
+  readonly stiffnessNPerMm: number;
+  readonly deltaFromTargetNPerMm: number;
+  readonly isBestMatch: boolean;
+}
+
+/** Result of recommending sandwich laminate schedules to match a target fin stiffness. */
+export interface SandwichScheduleRecommendation {
+  readonly core: FinSandwichCore;
+  readonly targetNPerMm: number;
+  readonly recommendedId: string;
+  readonly candidates: readonly SandwichScheduleCandidate[];
+  readonly achievableMinNPerMm: number;
+  readonly achievableMaxNPerMm: number;
+  readonly withinRange: boolean;
+  readonly note: string;
+}
+
 /** Default hydrodynamic turn load (N): representative strong bottom turn on one fin. */
 export const DEFAULT_FLEX_LOAD_N = 150;
 
@@ -201,6 +432,8 @@ export type FlexTriangle = readonly [number, number, number];
 /** Complete structural flex analysis of a fin design at a given weave angle and load. */
 export interface FinFlexAnalysis {
   readonly material: FinFlexMaterial;
+  /** Active sandwich layup when analyzed as a laminated 3D-printed core; omitted for solid fins. */
+  readonly sandwich?: FinSandwichLayup;
   readonly weaveAngleDeg: number;
   readonly loadN: number;
   /** Bench-rig lateral stiffness (N/mm) for a point load at 75% depth on the thickness path. */
@@ -565,7 +798,75 @@ export interface PlateMeshInput {
 }
 
 /**
- * Assemble and Cholesky-factor a DKT plate stiffness matrix for one mesh + material + weave.
+ * Symmetric 3-layer CLT sandwich stiffness inputs for `buildPlateSolver`.
+ * At local total thickness `h`, core thickness is `hc = max(0, h - 2*skinThicknessM)`,
+ * yielding exact flexural rigidity `D = (hc^3/12)*qbCore + ((h^3 - hc^3)/12)*qbSkin`.
+ */
+export interface PlateSandwichSpec {
+  readonly qbCore: QBar;
+  readonly qbSkin: QBar;
+  /** Total cured composite skin thickness per side (m). */
+  readonly skinThicknessM: number;
+}
+
+/** Convert a sandwich core + infill tier into its effective isotropic `FinFlexMaterial`. */
+export const sandwichCoreMaterial = (
+  core: FinSandwichCore,
+  infillPercent: SandwichInfillPercent,
+): FinFlexMaterial => {
+  const factor = INFILL_MODULUS_FACTOR[infillPercent];
+  const e = core.eSolidGPa * factor;
+  const g = e / (2 * (1 + core.nu));
+  return {
+    id: `${core.id}-${infillPercent}`,
+    label: `${core.label} (${infillPercent}% infill)`,
+    e1GPa: e,
+    e2GPa: e,
+    g12GPa: g,
+    nu12: core.nu,
+    strengthMPa: core.strengthMPa * factor,
+    woven: false,
+  };
+};
+
+/** Convert a composite skin cloth into its orthotropic `FinFlexMaterial`. */
+export const sandwichSkinMaterial = (skin: FinSkinCloth): FinFlexMaterial => ({
+  id: skin.id,
+  label: skin.label,
+  e1GPa: skin.e1GPa,
+  e2GPa: skin.e2GPa,
+  g12GPa: skin.g12GPa,
+  nu12: skin.nu12,
+  strengthMPa: skin.strengthMPa,
+  woven: true,
+});
+
+/**
+ * Fiber orientation (deg CCW from +X base) for a sandwich skin cloth:
+ * - Woven (0/90): 0° (warp along base, fill up depth).
+ * - Unidirectional (UD): aligned along the fin's structural sweep axis from root to tip.
+ */
+const sandwichSkinAngleDeg = (skin: FinSkinCloth, sweepAxisDeg: number): number =>
+  skin.architecture === 'ud' ? sweepAxisDeg : 0;
+
+/** Build the CLT `PlateSandwichSpec` for a `FinSandwichLayup` on a fin with given sweep axis. */
+export const buildSandwichSpec = (
+  layup: FinSandwichLayup,
+  sweepAxisDeg: number,
+): PlateSandwichSpec => {
+  const coreMat = sandwichCoreMaterial(layup.core, layup.infillPercent);
+  const skinMat = sandwichSkinMaterial(layup.skin);
+  const skinAngle = sandwichSkinAngleDeg(layup.skin, sweepAxisDeg);
+  return {
+    qbCore: rotatedQMatrix(coreMat, 0),
+    qbSkin: rotatedQMatrix(skinMat, skinAngle),
+    skinThicknessM: layup.skinThicknessMm * 1e-3,
+  };
+};
+
+/**
+ * Assemble and Cholesky-factor a DKT plate stiffness matrix for one mesh + material + weave
+ * (or symmetric CLT sandwich layup when `sandwich` is provided).
  * Returns a reusable solver so multiple load cases (bench test + hydrodynamic turn load)
  * share a single matrix factorization.
  */
@@ -573,10 +874,11 @@ export const buildPlateSolver = (
   mesh: PlateMeshInput,
   material: FinFlexMaterial,
   weaveAngleDeg: number,
+  sandwich?: PlateSandwichSpec,
 ) => {
   const nNodes = mesh.thicknessM.length;
   const nDof = nNodes * 3;
-  const qb = rotatedQMatrix(material, weaveAngleDeg);
+  const qb = sandwich ? sandwich.qbSkin : rotatedQMatrix(material, weaveAngleDeg);
 
   // Determine exact half-bandwidth across all triangles.
   let maxNodeDiff = 1;
@@ -616,13 +918,36 @@ export const buildPlateSolver = (
       }
       const { area, B } = res;
       const h = L1 * h1 + L2 * h2 + L3 * h3;
-      const factor = ((h * h * h) / 12) * (area / 3);
-      const d11 = qb[0] * factor;
-      const d12 = qb[1] * factor;
-      const d16 = qb[2] * factor;
-      const d22 = qb[3] * factor;
-      const d26 = qb[4] * factor;
-      const d66 = qb[5] * factor;
+      const wArea = area / 3;
+      let d11: number;
+      let d12: number;
+      let d16: number;
+      let d22: number;
+      let d26: number;
+      let d66: number;
+      if (sandwich) {
+        const hc = Math.max(0, h - 2 * sandwich.skinThicknessM);
+        const h3Val = h * h * h;
+        const hc3 = hc * hc * hc;
+        const fCore = (hc3 / 12) * wArea;
+        const fSkin = ((h3Val - hc3) / 12) * wArea;
+        const qc = sandwich.qbCore;
+        const qs = sandwich.qbSkin;
+        d11 = qc[0] * fCore + qs[0] * fSkin;
+        d12 = qc[1] * fCore + qs[1] * fSkin;
+        d16 = qc[2] * fCore + qs[2] * fSkin;
+        d22 = qc[3] * fCore + qs[3] * fSkin;
+        d26 = qc[4] * fCore + qs[4] * fSkin;
+        d66 = qc[5] * fCore + qs[5] * fSkin;
+      } else {
+        const factor = ((h * h * h) / 12) * wArea;
+        d11 = qb[0] * factor;
+        d12 = qb[1] * factor;
+        d16 = qb[2] * factor;
+        d22 = qb[3] * factor;
+        d26 = qb[4] * factor;
+        d66 = qb[5] * factor;
+      }
 
       // Ke += B^T D B (only lower triangle needed, mirror at end or directly into band).
       for (let r = 0; r < 9; r++) {
@@ -962,16 +1287,20 @@ export const analyzeFinFlex = (
   design: FinDesign,
   options: {
     readonly material?: FinFlexMaterial;
+    readonly sandwich?: FinSandwichLayup;
     readonly weaveAngleDeg?: number;
     readonly loadN?: number;
   } = {},
 ): FinFlexAnalysis => {
-  const material = options.material ?? G10_MATERIAL;
-  const weaveAngleDeg = options.weaveAngleDeg ?? design.weaveAngle ?? 0;
+  const sandwich = options.sandwich;
+  const material = sandwich
+    ? sandwichCoreMaterial(sandwich.core, sandwich.infillPercent)
+    : (options.material ?? G10_MATERIAL);
+  const weaveAngleDeg = sandwich ? 0 : (options.weaveAngleDeg ?? design.weaveAngle ?? 0);
   const loadN = Math.max(1, options.loadN ?? DEFAULT_FLEX_LOAD_N);
 
   const mesh = buildFinPlateMesh(design);
-  return analyzePreparedMesh(mesh, material, weaveAngleDeg, loadN);
+  return analyzePreparedMesh(mesh, material, weaveAngleDeg, loadN, sandwich);
 };
 
 const analyzePreparedMesh = (
@@ -979,8 +1308,14 @@ const analyzePreparedMesh = (
   material: FinFlexMaterial,
   weaveAngleDeg: number,
   loadN: number,
+  sandwich?: FinSandwichLayup,
 ): FinFlexAnalysis => {
-  const solver = buildPlateSolver(mesh.plate, material, weaveAngleDeg);
+  const sandwichSpec = sandwich ? buildSandwichSpec(sandwich, mesh.sweepAxisDeg) : undefined;
+  const skinMat = sandwich ? sandwichSkinMaterial(sandwich.skin) : undefined;
+  const skinAngle = sandwich
+    ? sandwichSkinAngleDeg(sandwich.skin, mesh.sweepAxisDeg)
+    : weaveAngleDeg;
+  const solver = buildPlateSolver(mesh.plate, skinMat ?? material, skinAngle, sandwichSpec);
   const { coordsM, thicknessM, triangles, clamped } = mesh.plate;
   const nNodes = thicknessM.length;
 
@@ -998,11 +1333,14 @@ const analyzePreparedMesh = (
   const hydroRhs = buildHydroLoad(mesh, loadN);
   const uHydro = solver.solve(hydroRhs);
 
-  // Compute element curvatures and surface bending stress (at z_plate = ±h/2).
+  // Compute element curvatures and surface bending stress (at z_plate = ±h/2 in outer skin/laminate,
+  // plus core-skin interface stress at z = ±hc/2 for sandwich layups).
   const nodeStrainSum = new Float64Array(nNodes);
   const nodeWeightSum = new Float64Array(nNodes);
   let peakStressPa = 0;
+  let peakCoreStressPa = 0;
   const qb = solver.qb;
+  const qbCore = sandwichSpec?.qbCore;
 
   for (const [i0, i1, i2] of triangles) {
     const x1 = coordsM[i0 * 2]!;
@@ -1046,6 +1384,23 @@ const analyzePreparedMesh = (
     const txz = qb[2] * exx + qb[4] * ezz + qb[5] * gxz;
     const vm = Math.sqrt(Math.max(0, sxx * sxx - sxx * szz + szz * szz + 3 * txz * txz));
     if (vm > peakStressPa) peakStressPa = vm;
+
+    if (sandwichSpec && qbCore) {
+      const hc = Math.max(0, hAvg - 2 * sandwichSpec.skinThicknessM);
+      if (hc > 0) {
+        const halfHc = 0.5 * hc;
+        const cexx = halfHc * kxx;
+        const cezz = halfHc * kzz;
+        const cgxz = halfHc * kxz;
+        const csxx = qbCore[0] * cexx + qbCore[1] * cezz + qbCore[2] * cgxz;
+        const cszz = qbCore[1] * cexx + qbCore[3] * cezz + qbCore[4] * cgxz;
+        const ctxz = qbCore[2] * cexx + qbCore[4] * cezz + qbCore[5] * cgxz;
+        const cvm = Math.sqrt(
+          Math.max(0, csxx * csxx - csxx * cszz + cszz * cszz + 3 * ctxz * ctxz),
+        );
+        if (cvm > peakCoreStressPa) peakCoreStressPa = cvm;
+      }
+    }
 
     const curvMag = Math.hypot(kxx, kzz, 0.5 * kxz);
     for (const ni of [i0, i1, i2]) {
@@ -1133,10 +1488,27 @@ const analyzePreparedMesh = (
   const builtInTipTwistDeg = tipStation?.builtInTwistDeg ?? 0;
   const flexPointFraction = hingeDen > 0 ? hingeNum / hingeDen : 0.45;
   const peakStressMPa = peakStressPa / 1e6;
-  const safetyFactor = peakStressMPa > 1e-6 ? material.strengthMPa / peakStressMPa : 999;
+  const outerStrengthMPa = skinMat ? skinMat.strengthMPa : material.strengthMPa;
+  const outerSf = peakStressMPa > 1e-6 ? outerStrengthMPa / peakStressMPa : 999;
+  const peakCoreStressMPa = peakCoreStressPa / 1e6;
+  const coreSf =
+    sandwich && peakCoreStressMPa > 1e-6 ? material.strengthMPa / peakCoreStressMPa : 999;
+  const safetyFactor = Math.min(outerSf, coreSf);
+
+  let sweepModulusGPa = directionalFlexuralModulus(material, weaveAngleDeg, mesh.sweepAxisDeg);
+  if (sandwich && skinMat) {
+    // Representative mid-root effective sandwich flexural modulus along the sweep axis.
+    const rootMidIdx = Math.floor(mesh.cols / 2);
+    const hRef = Math.max(1e-4, thicknessM[rootMidIdx]!);
+    const hcRef = Math.max(0, hRef - 2 * sandwich.skinThicknessMm * 1e-3);
+    const coreFrac = (hcRef * hcRef * hcRef) / (hRef * hRef * hRef);
+    const eSkinSweep = directionalFlexuralModulus(skinMat, skinAngle, mesh.sweepAxisDeg);
+    sweepModulusGPa = coreFrac * material.e1GPa + (1 - coreFrac) * eSkinSweep;
+  }
 
   return {
     material,
+    ...(sandwich ? { sandwich } : {}),
     weaveAngleDeg,
     loadN,
     stiffnessNPerMm,
@@ -1150,7 +1522,7 @@ const analyzePreparedMesh = (
     peakStressMPa,
     safetyFactor,
     sweepAxisDeg: mesh.sweepAxisDeg,
-    sweepModulusGPa: directionalFlexuralModulus(material, weaveAngleDeg, mesh.sweepAxisDeg),
+    sweepModulusGPa,
     stations,
     nodes,
     triangles,
@@ -1240,6 +1612,176 @@ export const recommendWeaveAngle = (
 };
 
 // ---------------------------------------------------------------------------
+// Sandwich mode: Recommend 3D-printed infill + epoxy glass/carbon schedules
+// ---------------------------------------------------------------------------
+
+/**
+ * Evaluate practical 3D-printed infill tiers (100%, 50%, 30%) × epoxy/E-glass and epoxy/carbon
+ * (woven and unidirectional, hand and vacuum-bagged) laminate schedules on the current fin,
+ * returning a curated set of candidate schedules closest to `targetNPerMm`.
+ *
+ * Assumes the composite skin wraps continuously over the fin tab into the box.
+ */
+export const recommendSandwichSchedules = (
+  design: FinDesign,
+  targetNPerMm: number,
+  core: FinSandwichCore,
+): SandwichScheduleRecommendation => {
+  const mesh = buildFinPlateMesh(design);
+  const bench = buildBenchLoad(mesh);
+  const nNodes = mesh.plate.thicknessM.length;
+
+  const evalBenchStiffness = (layup: FinSandwichLayup): number => {
+    const spec = buildSandwichSpec(layup, mesh.sweepAxisDeg);
+    const skinMat = sandwichSkinMaterial(layup.skin);
+    const skinAngle = sandwichSkinAngleDeg(layup.skin, mesh.sweepAxisDeg);
+    const solver = buildPlateSolver(mesh.plate, skinMat, skinAngle, spec);
+    const uBench = solver.solve(bench.rhs);
+    let benchDeflM = 0;
+    for (let i = 0; i < nNodes; i++) {
+      benchDeflM += bench.weights[i]! * uBench[i * 3]!;
+    }
+    const benchDeflMm = Math.max(1e-6, Math.abs(benchDeflM) * 1000);
+    return bench.totalForceN / benchDeflMm;
+  };
+
+  interface RawCandidate {
+    readonly layup: FinSandwichLayup;
+    readonly stiffnessNPerMm: number;
+    readonly absErr: number;
+  }
+
+  const all: RawCandidate[] = [];
+  let minK = Infinity;
+  let maxK = -Infinity;
+
+  for (const infill of SANDWICH_INFILL_OPTIONS) {
+    for (const skin of FIN_SKIN_CLOTHS) {
+      const plyOptions = skin.fiber === 'carbon' ? [1, 2] : [1, 2, 3];
+      for (const plies of plyOptions) {
+        const layup = createSandwichLayup(core, infill, skin, plies);
+        const stiffnessNPerMm = evalBenchStiffness(layup);
+        if (stiffnessNPerMm < minK) minK = stiffnessNPerMm;
+        if (stiffnessNPerMm > maxK) maxK = stiffnessNPerMm;
+        all.push({
+          layup,
+          stiffnessNPerMm,
+          absErr: Math.abs(stiffnessNPerMm - targetNPerMm),
+        });
+      }
+    }
+  }
+
+  const compareErr = (a: RawCandidate, b: RawCandidate): number => {
+    const errDiff = a.absErr - b.absErr;
+    if (Math.abs(errDiff) > 0.08) return errDiff;
+    if (a.layup.pliesPerSide !== b.layup.pliesPerSide) {
+      return a.layup.pliesPerSide - b.layup.pliesPerSide;
+    }
+    return a.layup.skinThicknessMm - b.layup.skinThicknessMm;
+  };
+
+  const sortedAll = [...all].sort(compareErr);
+  const globalBest = sortedAll[0]!;
+  const chosenMap = new Map<string, RawCandidate>();
+  chosenMap.set(globalBest.layup.id, globalBest);
+
+  const tolPrimary = Math.max(2.5, targetNPerMm * 0.35);
+  const tolAlt = Math.max(2.0, targetNPerMm * 0.25);
+
+  // Pick the closest candidate in each infill tier (100%, 50%, 30%) when reasonably close.
+  for (const infill of SANDWICH_INFILL_OPTIONS) {
+    const bestForInfill = all.filter((c) => c.layup.infillPercent === infill).sort(compareErr)[0];
+    if (bestForInfill && (bestForInfill.absErr <= tolPrimary || chosenMap.size < 3)) {
+      chosenMap.set(bestForInfill.layup.id, bestForInfill);
+    }
+  }
+
+  // Add a strong alternate-fiber option (e.g. carbon alongside e-glass on the same infill tier,
+  // or best alternate fiber overall) so builders see both fiberglass and carbon options.
+  const hasFiber = (fiber: 'e-glass' | 'carbon') =>
+    [...chosenMap.values()].some((c) => c.layup.skin.fiber === fiber);
+
+  const addBestAltFiber = (fiber: 'e-glass' | 'carbon', maxErr: number) => {
+    const alt = all
+      .filter((c) => c.layup.skin.fiber === fiber && !chosenMap.has(c.layup.id))
+      .sort(compareErr)[0];
+    if (alt && (alt.absErr <= maxErr || !hasFiber(fiber))) {
+      chosenMap.set(alt.layup.id, alt);
+    }
+  };
+
+  if (chosenMap.size < 4) {
+    const primaryFiber = globalBest.layup.skin.fiber;
+    const altFiber = primaryFiber === 'e-glass' ? 'carbon' : 'e-glass';
+    const sameTierAlt = all
+      .filter(
+        (c) =>
+          c.layup.skin.fiber === altFiber &&
+          !chosenMap.has(c.layup.id) &&
+          [...chosenMap.values()].some((e) => e.layup.infillPercent === c.layup.infillPercent),
+      )
+      .sort(compareErr)[0];
+    if (sameTierAlt && sameTierAlt.absErr <= tolAlt) {
+      chosenMap.set(sameTierAlt.layup.id, sameTierAlt);
+    } else {
+      addBestAltFiber(altFiber, tolAlt);
+    }
+  }
+
+  if (!hasFiber('carbon') && chosenMap.size < 5) addBestAltFiber('carbon', Infinity);
+  if (!hasFiber('e-glass') && chosenMap.size < 5) addBestAltFiber('e-glass', Infinity);
+
+  // Fill up to 4 candidates if a narrow target left fewer than 4 options.
+  for (const cand of sortedAll) {
+    if (chosenMap.size >= 4) break;
+    if (!chosenMap.has(cand.layup.id)) chosenMap.set(cand.layup.id, cand);
+  }
+
+  // Order cleanly by infill descending (100% -> 50% -> 30%), then closest to target within a tier.
+  const curated = [...chosenMap.values()]
+    .sort((a, b) => {
+      if (b.layup.infillPercent !== a.layup.infillPercent) {
+        return b.layup.infillPercent - a.layup.infillPercent;
+      }
+      return compareErr(a, b);
+    })
+    .slice(0, 4);
+
+  if (!curated.some((c) => c.layup.id === globalBest.layup.id)) {
+    curated[curated.length - 1] = globalBest;
+    curated.sort((a, b) =>
+      b.layup.infillPercent !== a.layup.infillPercent
+        ? b.layup.infillPercent - a.layup.infillPercent
+        : compareErr(a, b),
+    );
+  }
+
+  const candidates: SandwichScheduleCandidate[] = curated.map((c) => ({
+    layup: c.layup,
+    stiffnessNPerMm: c.stiffnessNPerMm,
+    deltaFromTargetNPerMm: c.stiffnessNPerMm - targetNPerMm,
+    isBestMatch: c.layup.id === globalBest.layup.id,
+  }));
+
+  const withinRange = targetNPerMm >= minK * 0.96 && targetNPerMm <= maxK * 1.04;
+  const note = withinRange
+    ? `${globalBest.layup.label} hits ${globalBest.stiffnessNPerMm.toFixed(1)} N/mm (target ${targetNPerMm.toFixed(1)} N/mm).`
+    : `Laminate schedules on ${core.label} span ${minK.toFixed(1)}–${maxK.toFixed(1)} N/mm; closest is ${globalBest.layup.label} (${globalBest.stiffnessNPerMm.toFixed(1)} N/mm). Adjust thickness in Step 4 to reach ${targetNPerMm.toFixed(1)} N/mm.`;
+
+  return {
+    core,
+    targetNPerMm,
+    recommendedId: globalBest.layup.id,
+    candidates,
+    achievableMinNPerMm: minK,
+    achievableMaxNPerMm: maxK,
+    withinRange,
+    note,
+  };
+};
+
+// ---------------------------------------------------------------------------
 // Mode 2: Lock weave angle & tune thickness/taper to hit target stiffness
 // ---------------------------------------------------------------------------
 
@@ -1294,13 +1836,17 @@ export const tuneDesignForStiffness = (
   options: {
     readonly strategy?: FlexDesignAdjustStrategy;
     readonly material?: FinFlexMaterial;
+    readonly sandwich?: FinSandwichLayup;
     readonly loadN?: number;
   } = {},
 ): FlexDesignAdjustment => {
   const strategy = options.strategy ?? 'uniform-thickness';
-  const material = options.material ?? G10_MATERIAL;
+  const sandwich = options.sandwich;
+  const material = sandwich
+    ? sandwichCoreMaterial(sandwich.core, sandwich.infillPercent)
+    : (options.material ?? G10_MATERIAL);
   const loadN = options.loadN ?? DEFAULT_FLEX_LOAD_N;
-  const baseWithWeave: FinDesign = { ...design, weaveAngle: weaveAngleDeg };
+  const baseWithWeave: FinDesign = sandwich ? design : { ...design, weaveAngle: weaveAngleDeg };
   const hadIssues = new Set(validateFinDesign(baseWithWeave).map((i) => i.code));
   const isValid = (cand: FinDesign): boolean =>
     validateFinDesign(cand).every((i) => hadIssues.has(i.code));
@@ -1310,7 +1856,7 @@ export const tuneDesignForStiffness = (
 
   const evalFactor = (f: number): { cand: FinDesign; k: number } => {
     const cand = scaleTaperForFlex(baseWithWeave, f, strategy);
-    const k = analyzeFinFlex(cand, { material, weaveAngleDeg, loadN }).stiffnessNPerMm;
+    const k = analyzeFinFlex(cand, { material, sandwich, weaveAngleDeg, loadN }).stiffnessNPerMm;
     return { cand, k };
   };
 
@@ -1350,15 +1896,16 @@ export const tuneDesignForStiffness = (
   const finalDesign = isValid(chosen.cand) ? chosen.cand : baseWithWeave;
   const finalK = isValid(chosen.cand)
     ? chosen.k
-    : analyzeFinFlex(baseWithWeave, { material, weaveAngleDeg, loadN }).stiffnessNPerMm;
+    : analyzeFinFlex(baseWithWeave, { material, sandwich, weaveAngleDeg, loadN }).stiffnessNPerMm;
   const rootAfter = finalDesign.taper.knots[0]!.end.y;
   const tipAfter = finalDesign.taper.knots[finalDesign.taper.knots.length - 1]!.end.y;
 
+  const matSuffix = sandwich ? `with ${sandwich.label}` : `at ${weaveAngleDeg}° weave`;
   const note = clamped
     ? `Hit practical thickness limit at ${finalK.toFixed(1)} N/mm (target ${targetNPerMm.toFixed(1)} N/mm).`
     : strategy === 'tip-taper'
-      ? `Kept root at ${(rootAfter * 10).toFixed(1)} mm and tuned tip taper (${(tipBefore * 10).toFixed(1)} → ${(tipAfter * 10).toFixed(1)} mm) to hit ${finalK.toFixed(1)} N/mm at ${weaveAngleDeg}° weave.`
-      : `Scaled taper thickness (${(rootBefore * 10).toFixed(1)} → ${(rootAfter * 10).toFixed(1)} mm root) to hit ${finalK.toFixed(1)} N/mm at ${weaveAngleDeg}° weave.`;
+      ? `Kept root at ${(rootAfter * 10).toFixed(1)} mm and tuned tip taper (${(tipBefore * 10).toFixed(1)} → ${(tipAfter * 10).toFixed(1)} mm) to hit ${finalK.toFixed(1)} N/mm ${matSuffix}.`
+      : `Scaled taper thickness (${(rootBefore * 10).toFixed(1)} → ${(rootAfter * 10).toFixed(1)} mm root) to hit ${finalK.toFixed(1)} N/mm ${matSuffix}.`;
 
   return {
     design: finalDesign,

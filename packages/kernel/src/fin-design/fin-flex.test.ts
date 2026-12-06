@@ -15,16 +15,21 @@ import { defaultFinDesign, defaultKeel, defaultSingleFin } from './fin-defaults'
 import {
   analyzeFinFlex,
   buildPlateSolver,
+  createSandwichLayup,
   directionalFlexuralModulus,
   directionalStiffnessPolar,
   FIN_FLEX_MATERIALS,
+  FIN_SANDWICH_CORES,
+  FIN_SKIN_CLOTHS,
   G10_MATERIAL,
+  recommendSandwichSchedules,
   recommendWeaveAngle,
   rotatedQMatrix,
   tuneDesignForStiffness,
   type FinFlexMaterial,
   type FlexTriangle,
   type PlateMeshInput,
+  type PlateSandwichSpec,
 } from './fin-flex';
 import { placeOnBase } from './fin-placement';
 import { validateFinDesign } from './fin-rules';
@@ -296,5 +301,135 @@ describe('surfboard fin flex analysis & weave optimization', () => {
     expect(tipOnly.rootThicknessAfterCm).toBeCloseTo(tipOnly.rootThicknessBeforeCm, 6);
     expect(tipOnly.design.weaveAngle).toBe(30);
     expect(validateFinDesign(tipOnly.design)).toEqual([]);
+  });
+});
+
+describe('3D-printed core + composite skin sandwich CLT solver & recommender', () => {
+  it('matches exact analytical CLT sandwich beam deflection to within 2% (ν = 0)', () => {
+    const L = 0.12; // 120 mm
+    const b = 0.03; // 30 mm
+    const h = 0.008; // 8 mm total thickness
+    const ts = 0.0005; // 0.5 mm skin per side -> hc = 7 mm
+    const hc = h - 2 * ts;
+    const Ec = 4; // 4 GPa core
+    const Es = 60; // 60 GPa skin
+
+    const coreIso: FinFlexMaterial = {
+      id: 'core-iso',
+      label: 'Core',
+      e1GPa: Ec,
+      e2GPa: Ec,
+      g12GPa: Ec / 2,
+      nu12: 0,
+      strengthMPa: 80,
+    };
+    const skinIso: FinFlexMaterial = {
+      id: 'skin-iso',
+      label: 'Skin',
+      e1GPa: Es,
+      e2GPa: Es,
+      g12GPa: Es / 2,
+      nu12: 0,
+      strengthMPa: 600,
+    };
+    const spec: PlateSandwichSpec = {
+      qbCore: rotatedQMatrix(coreIso, 0),
+      qbSkin: rotatedQMatrix(skinIso, 0),
+      skinThicknessM: ts,
+    };
+
+    const { mesh, tipNodes } = rectCantileverMesh(b, L, h, 6, 16);
+    const solver = buildPlateSolver(mesh, skinIso, 0, spec);
+    expect(solver.ok).toBe(true);
+
+    const F = 100;
+    const rhs = new Float64Array(solver.nDof);
+    const nx = tipNodes.length - 1;
+    for (let i = 0; i < tipNodes.length; i++) {
+      const weight = i === 0 || i === nx ? 0.5 / nx : 1 / nx;
+      rhs[tipNodes[i]! * 3] = F * weight;
+    }
+    const meanTipW =
+      tipNodes.reduce((s, idx) => s + solver.solve(rhs)[idx * 3]!, 0) / tipNodes.length;
+
+    // Exact CLT bending rigidity per unit width: D = (hc³/12)*Ec + ((h³ - hc³)/12)*Es.
+    const D = ((hc * hc * hc) / 12) * (Ec * 1e9) + ((h * h * h - hc * hc * hc) / 12) * (Es * 1e9);
+    const exactW = (F * L * L * L) / (3 * b * D);
+    expect(Math.abs(meanTipW - exactW) / exactW).toBeLessThan(0.02);
+
+    // Exact limit checks: ts = 0 matches solid core, 2*ts >= h matches solid skin.
+    const zeroSkinSolver = buildPlateSolver(mesh, skinIso, 0, { ...spec, skinThicknessM: 0 });
+    const solidCoreSolver = buildPlateSolver(mesh, coreIso, 0);
+    expect(zeroSkinSolver.solve(rhs)[tipNodes[3]! * 3]!).toBeCloseTo(
+      solidCoreSolver.solve(rhs)[tipNodes[3]! * 3]!,
+      8,
+    );
+
+    const fullSkinSolver = buildPlateSolver(mesh, skinIso, 0, { ...spec, skinThicknessM: h });
+    const solidSkinSolver = buildPlateSolver(mesh, skinIso, 0);
+    expect(fullSkinSolver.solve(rhs)[tipNodes[3]! * 3]!).toBeCloseTo(
+      solidSkinSolver.solve(rhs)[tipNodes[3]! * 3]!,
+      8,
+    );
+  });
+
+  it('orders sandwich stiffness monotonically by infill, ply count, and fiber modulus', () => {
+    const fin = defaultFinDesign('side', 'left');
+    const ppa = FIN_SANDWICH_CORES.find((c) => c.id === 'ppa-cf')!;
+    const eglassVac = FIN_SKIN_CLOTHS.find((s) => s.id === 'eglass-200-vac')!;
+    const carbonWoven = FIN_SKIN_CLOTHS.find((s) => s.id === 'carbon-200-vac')!;
+    const carbonUd = FIN_SKIN_CLOTHS.find((s) => s.id === 'carbon-200-ud-vac')!;
+
+    const k100 = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(ppa, 100, eglassVac, 1),
+    }).stiffnessNPerMm;
+    const k50 = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(ppa, 50, eglassVac, 1),
+    }).stiffnessNPerMm;
+    const k30 = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(ppa, 30, eglassVac, 1),
+    }).stiffnessNPerMm;
+    expect(k100).toBeGreaterThan(k50);
+    expect(k50).toBeGreaterThan(k30);
+
+    const k2PlyGlass = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(ppa, 50, eglassVac, 2),
+    }).stiffnessNPerMm;
+    const k1PlyCarbon = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(ppa, 50, carbonWoven, 1),
+    }).stiffnessNPerMm;
+    const k1PlyUdCarbon = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(ppa, 50, carbonUd, 1),
+    }).stiffnessNPerMm;
+    expect(k2PlyGlass).toBeGreaterThan(k50);
+    expect(k1PlyCarbon).toBeGreaterThan(k50);
+    expect(k1PlyUdCarbon).toBeGreaterThan(k1PlyCarbon);
+  });
+
+  it('recommends diverse sandwich laminate schedules matching target stiffness and supports thickness tuning', () => {
+    const fin = defaultFinDesign('side', 'left');
+    const ppa = FIN_SANDWICH_CORES.find((c) => c.id === 'ppa-cf')!;
+    const pla = FIN_SANDWICH_CORES.find((c) => c.id === 'pla')!;
+
+    const recPpa = recommendSandwichSchedules(fin, 11.0, ppa);
+    expect(recPpa.withinRange).toBe(true);
+    expect(recPpa.candidates.length).toBeGreaterThanOrEqual(3);
+    expect(recPpa.candidates.filter((c) => c.isBestMatch)).toHaveLength(1);
+    const best = recPpa.candidates.find((c) => c.layup.id === recPpa.recommendedId)!;
+    expect(best.isBestMatch).toBe(true);
+    expect(Math.abs(best.stiffnessNPerMm - 11.0)).toBeLessThan(2.5);
+
+    const recPla = recommendSandwichSchedules(fin, 10.0, pla);
+    expect(recPla.withinRange).toBe(true);
+    expect(recPla.candidates.length).toBeGreaterThanOrEqual(3);
+
+    // Geometry tuning works seamlessly with a sandwich layup.
+    const tuned = tuneDesignForStiffness(fin, 14.0, 0, {
+      strategy: 'uniform-thickness',
+      sandwich: best.layup,
+    });
+    expect(tuned.clamped).toBe(false);
+    expect(Math.abs(tuned.achievedNPerMm - 14.0) / 14.0).toBeLessThan(0.05);
+    expect(validateFinDesign(tuned.design)).toEqual([]);
   });
 });
