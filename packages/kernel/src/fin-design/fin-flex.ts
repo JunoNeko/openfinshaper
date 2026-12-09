@@ -159,6 +159,16 @@ export const INFILL_MODULUS_FACTOR: Record<SandwichInfillPercent, number> = {
   30: 0.36,
 };
 
+/**
+ * Effective through-thickness transverse shear strength factor for cellular infill interiors
+ * (Gibson-Ashby cellular shear scaling without outer-wall bending advantage).
+ */
+export const INFILL_SHEAR_FACTOR: Record<SandwichInfillPercent, number> = {
+  100: 1.0,
+  50: 0.28,
+  30: 0.11,
+};
+
 /** Core material for laminated sandwich fins (3D-printed infill cores or solid phenolic cores). */
 export interface FinSandwichCore {
   readonly id: string;
@@ -173,6 +183,12 @@ export interface FinSandwichCore {
   readonly nu: number;
   /** Solid (100% infill) ultimate flexural strength (MPa). */
   readonly strengthMPa: number;
+  /** High-cycle (10⁵–10⁶) wet/printed endurance limit as a fraction of static strength. */
+  readonly fatigueRatio: number;
+  /** Solid (100% infill) transverse interlaminar shear strength (MPa). */
+  readonly shearStrengthMPa: number;
+  /** Heat-deflection / glass-transition advisory temperature (°C) when below beach/car temps. */
+  readonly maxServiceTempC?: number;
   /** True for solid milled/sheet cores (e.g. linen phenolic) that do not have 3D-print infill tiers. */
   readonly solidOnly?: boolean;
 }
@@ -187,14 +203,65 @@ export const FIN_SANDWICH_CORES: readonly FinSandwichCore[] = [
     g12SolidGPa: 2.6,
     nu: 0.26,
     strengthMPa: 140,
+    fatigueRatio: 0.45,
+    shearStrengthMPa: 45,
     solidOnly: true,
   },
-  { id: 'ppa-cf', label: 'PPA-CF (3D print)', eSolidGPa: 9.6, nu: 0.35, strengthMPa: 185 },
-  { id: 'pps-cf', label: 'PPS-CF (3D print)', eSolidGPa: 7.2, nu: 0.35, strengthMPa: 155 },
-  { id: 'pet-cf', label: 'PET-CF (3D print)', eSolidGPa: 5.2, nu: 0.36, strengthMPa: 115 },
-  { id: 'pla', label: 'PLA (3D print)', eSolidGPa: 3.0, nu: 0.35, strengthMPa: 55 },
-  { id: 'petg', label: 'PETG (3D print)', eSolidGPa: 2.1, nu: 0.37, strengthMPa: 45 },
-  { id: 'asa', label: 'ASA / ABS (3D print)', eSolidGPa: 2.0, nu: 0.36, strengthMPa: 48 },
+  {
+    id: 'ppa-cf',
+    label: 'PPA-CF (3D print)',
+    eSolidGPa: 9.6,
+    nu: 0.35,
+    strengthMPa: 185,
+    fatigueRatio: 0.42,
+    shearStrengthMPa: 42,
+  },
+  {
+    id: 'pps-cf',
+    label: 'PPS-CF (3D print)',
+    eSolidGPa: 7.2,
+    nu: 0.35,
+    strengthMPa: 155,
+    fatigueRatio: 0.4,
+    shearStrengthMPa: 36,
+  },
+  {
+    id: 'pet-cf',
+    label: 'PET-CF (3D print)',
+    eSolidGPa: 5.2,
+    nu: 0.36,
+    strengthMPa: 115,
+    fatigueRatio: 0.38,
+    shearStrengthMPa: 30,
+  },
+  {
+    id: 'pla',
+    label: 'PLA (3D print)',
+    eSolidGPa: 3.0,
+    nu: 0.35,
+    strengthMPa: 55,
+    fatigueRatio: 0.28,
+    shearStrengthMPa: 20,
+    maxServiceTempC: 55,
+  },
+  {
+    id: 'petg',
+    label: 'PETG (3D print)',
+    eSolidGPa: 2.1,
+    nu: 0.37,
+    strengthMPa: 45,
+    fatigueRatio: 0.38,
+    shearStrengthMPa: 24,
+  },
+  {
+    id: 'asa',
+    label: 'ASA / ABS (3D print)',
+    eSolidGPa: 2.0,
+    nu: 0.36,
+    strengthMPa: 48,
+    fatigueRatio: 0.38,
+    shearStrengthMPa: 24,
+  },
 ];
 
 /** Epoxy-matrix reinforcing cloth applied symmetrically to both faces of a sandwich fin core. */
@@ -477,11 +544,37 @@ export interface FlexMeshNode {
 /** One triangle of the solved plate mesh, indexing into `FlexAnalysis.nodes`. */
 export type FlexTriangle = readonly [number, number, number];
 
+export type CoreDurabilityCode = 'core-fatigue' | 'core-shear' | 'pla-thermal';
+
+export interface CoreDurabilityAdvisory {
+  readonly code: CoreDurabilityCode;
+  readonly severity: 'warning' | 'info';
+  readonly message: string;
+}
+
+/** Cyclic bending fatigue, root transverse shear, and thermal durability diagnostics for sandwich cores. */
+export interface CoreDurabilityCheck {
+  /** Peak von Mises bending strain at the core–skin interface under `loadN` (%). */
+  readonly peakCoreStrainPct: number;
+  /** Peak von Mises bending stress at the core–skin interface under `loadN` (MPa). */
+  readonly peakCoreStressMPa: number;
+  /** Cyclic core bending endurance limit / peakCoreStressMPa. */
+  readonly coreFatigueSf: number;
+  /** Parabolic root transverse core shear stress `1.5 * V / (b_root * h_c)` (MPa). */
+  readonly rootShearMPa: number;
+  /** Cellular core cyclic shear endurance limit / rootShearMPa. */
+  readonly coreShearFatigueSf: number;
+  /** Actionable durability warnings and material advisories for the active layup. */
+  readonly advisories: readonly CoreDurabilityAdvisory[];
+}
+
 /** Complete structural flex analysis of a fin design at a given weave angle and load. */
 export interface FinFlexAnalysis {
   readonly material: FinFlexMaterial;
   /** Active sandwich layup when analyzed as a laminated 3D-printed core; omitted for solid fins. */
   readonly sandwich?: FinSandwichLayup;
+  /** Core fatigue, root shear, and thermal durability diagnostics (sandwich fins only). */
+  readonly coreDurability?: CoreDurabilityCheck;
   readonly weaveAngleDeg: number;
   readonly loadN: number;
   /** Bench-rig lateral stiffness (N/mm) for a point load at 75% depth on the thickness path. */
@@ -866,8 +959,7 @@ export const sandwichCoreMaterial = (
   const factor = INFILL_MODULUS_FACTOR[effectiveInfill];
   const e1 = core.eSolidGPa * factor;
   const e2 = (core.e2SolidGPa ?? core.eSolidGPa) * factor;
-  const g12 =
-    core.g12SolidGPa !== undefined ? core.g12SolidGPa * factor : e1 / (2 * (1 + core.nu));
+  const g12 = core.g12SolidGPa !== undefined ? core.g12SolidGPa * factor : e1 / (2 * (1 + core.nu));
   return {
     id: `${core.id}-${effectiveInfill}`,
     label: core.solidOnly ? core.label : `${core.label} (${effectiveInfill}% infill)`,
@@ -1390,6 +1482,7 @@ const analyzePreparedMesh = (
   const nodeWeightSum = new Float64Array(nNodes);
   let peakStressPa = 0;
   let peakCoreStressPa = 0;
+  let peakCoreStrain = 0;
   const qb = solver.qb;
   const qbCore = sandwichSpec?.qbCore;
 
@@ -1450,6 +1543,10 @@ const analyzePreparedMesh = (
           Math.max(0, csxx * csxx - csxx * cszz + cszz * cszz + 3 * ctxz * ctxz),
         );
         if (cvm > peakCoreStressPa) peakCoreStressPa = cvm;
+        const cStrain = Math.sqrt(
+          Math.max(0, cexx * cexx - cexx * cezz + cezz * cezz + 0.75 * cgxz * cgxz),
+        );
+        if (cStrain > peakCoreStrain) peakCoreStrain = cStrain;
       }
     }
 
@@ -1546,6 +1643,70 @@ const analyzePreparedMesh = (
     sandwich && peakCoreStressMPa > 1e-6 ? material.strengthMPa / peakCoreStressMPa : 999;
   const safetyFactor = Math.min(outerSf, coreSf);
 
+  // Core cyclic fatigue, root transverse shear, and thermal durability diagnostics (sandwich only).
+  let coreDurability: CoreDurabilityCheck | undefined;
+  if (sandwich) {
+    const peakCoreStrainPct = peakCoreStrain * 100;
+    const fatigueFactor = sandwich.core.fatigueRatio;
+    const coreFatigueLimitMPa = material.strengthMPa * fatigueFactor;
+    const coreFatigueSf = peakCoreStressMPa > 1e-6 ? coreFatigueLimitMPa / peakCoreStressMPa : 999;
+
+    // Root transverse core shear: parabolic sandwich beam estimate τ = 1.5 * V / (b_root * h_c).
+    const leX = coordsM[0]!;
+    const leZ = coordsM[1]!;
+    const teIdx = mesh.cols - 1;
+    const teX = coordsM[teIdx * 2]!;
+    const teZ = coordsM[teIdx * 2 + 1]!;
+    const rootChordM = Math.max(0.02, Math.hypot(teX - leX, teZ - leZ));
+    let sumHc = 0;
+    for (let c = 0; c < mesh.cols; c++) {
+      sumHc += Math.max(0, thicknessM[c]! - 2 * sandwich.skinThicknessMm * 1e-3);
+    }
+    const meanRootHcM = Math.max(5e-4, sumHc / mesh.cols);
+    const rootShearMPa = (1.5 * loadN) / (rootChordM * meanRootHcM) / 1e6;
+    const shearFactor = INFILL_SHEAR_FACTOR[sandwich.infillPercent];
+    const coreShearFatigueLimitMPa = sandwich.core.shearStrengthMPa * fatigueFactor * shearFactor;
+    const coreShearFatigueSf = rootShearMPa > 1e-6 ? coreShearFatigueLimitMPa / rootShearMPa : 999;
+
+    const advisories: CoreDurabilityAdvisory[] = [];
+    const plaStrainThreshold = sandwich.core.id === 'pla' ? 0.5 : Infinity;
+    if (coreFatigueSf < 1.2 || peakCoreStrainPct >= plaStrainThreshold) {
+      advisories.push({
+        code: 'core-fatigue',
+        severity: 'warning',
+        message: `Cyclic core bending fatigue risk (${peakCoreStrainPct.toFixed(2)}% core strain, ${coreFatigueSf.toFixed(1)}× fatigue margin). Add skin plies, stiffen target, or use a tougher core (PETG / ASA / PET-CF).`,
+      });
+    }
+    if (coreShearFatigueSf < 1.2) {
+      advisories.push({
+        code: 'core-shear',
+        severity: 'warning',
+        message: `Root core shear (${rootShearMPa.toFixed(2)} MPa) nears ${sandwich.infillPercent}% infill cyclic shear limit (${coreShearFatigueSf.toFixed(1)}×). Use 100% infill through the root/tab to avoid delamination.`,
+      });
+    }
+    if (sandwich.core.maxServiceTempC !== undefined) {
+      const darkCarbon = sandwich.skin.fiber === 'carbon';
+      const partialInfill = sandwich.infillPercent < 100;
+      advisories.push({
+        code: 'pla-thermal',
+        severity: partialInfill || darkCarbon ? 'warning' : 'info',
+        message:
+          `PLA softens near ${sandwich.core.maxServiceTempC} °C (hot cars/sun` +
+          (darkCarbon ? ', especially under black carbon skins' : '') +
+          `) and has lower cyclic fatigue life than PETG, ASA, or PET-CF. Best for prototypes or cool-water tests — print 100% infill and wrap skins continuously over the tab.`,
+      });
+    }
+
+    coreDurability = {
+      peakCoreStrainPct,
+      peakCoreStressMPa,
+      coreFatigueSf,
+      rootShearMPa,
+      coreShearFatigueSf,
+      advisories,
+    };
+  }
+
   let sweepModulusGPa = directionalFlexuralModulus(material, weaveAngleDeg, mesh.sweepAxisDeg);
   if (sandwich && skinMat) {
     // Representative mid-root effective sandwich flexural modulus along the sweep axis.
@@ -1560,6 +1721,7 @@ const analyzePreparedMesh = (
   return {
     material,
     ...(sandwich ? { sandwich } : {}),
+    ...(coreDurability ? { coreDurability } : {}),
     weaveAngleDeg,
     loadN,
     stiffnessNPerMm,

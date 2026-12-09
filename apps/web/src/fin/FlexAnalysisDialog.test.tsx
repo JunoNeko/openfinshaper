@@ -159,11 +159,7 @@ describe('<FlexAnalysisDialog />', () => {
     const onCancel = vi.fn();
     const onClose = vi.fn();
     render(
-      <LaminateInfoDialog
-        schedule={stored.schedule!}
-        onCancel={onCancel}
-        onClose={onClose}
-      />,
+      <LaminateInfoDialog schedule={stored.schedule!} onCancel={onCancel} onClose={onClose} />,
     );
     expect(screen.getByRole('region', { name: 'Tuned laminate schedule' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel laminate' }));
@@ -171,5 +167,24 @@ describe('<FlexAnalysisDialog />', () => {
     expect(onClose).toHaveBeenCalledOnce();
 
     localStorage.removeItem('bs.fin.core');
+  });
+
+  it('shows core fatigue, root shear, and PLA thermal advisories only for sandwich cores', () => {
+    const fin = defaultFinDesign('side', 'left');
+    act(() => finStore.getState().load(fin));
+    render(<FlexAnalysisDialog design={fin} units={mm} onClose={() => {}} />);
+
+    // Default solid G10 does not render the sandwich core durability panel.
+    expect(screen.queryByTestId('core-durability-panel')).toBeNull();
+
+    // Selecting PLA sandwich core renders strain, fatigue margin, root shear, and 55 °C advisory.
+    const select = screen.getByLabelText('Laminate material');
+    fireEvent.change(select, { target: { value: 'sandwich:pla' } });
+
+    const panel = screen.getByTestId('core-durability-panel');
+    expect(panel.textContent).toMatch(/Core strain:/);
+    expect(panel.textContent).toMatch(/Cyclic fatigue:/);
+    expect(panel.textContent).toMatch(/Root shear:/);
+    expect(panel.textContent).toMatch(/PLA softens near 55 °C/);
   });
 });

@@ -143,8 +143,14 @@ describe('orthotropic G10 material & CLT rotation', () => {
 
     const fin = defaultFinDesign('side', 'left');
     const kHoneycomb = analyzeFinFlex(fin, { material: honeycomb }).stiffnessNPerMm;
-    const kPhenolic0 = analyzeFinFlex(fin, { material: phenolic, weaveAngleDeg: 0 }).stiffnessNPerMm;
-    const kPhenolic45 = analyzeFinFlex(fin, { material: phenolic, weaveAngleDeg: 45 }).stiffnessNPerMm;
+    const kPhenolic0 = analyzeFinFlex(fin, {
+      material: phenolic,
+      weaveAngleDeg: 0,
+    }).stiffnessNPerMm;
+    const kPhenolic45 = analyzeFinFlex(fin, {
+      material: phenolic,
+      weaveAngleDeg: 45,
+    }).stiffnessNPerMm;
     const kPet = analyzeFinFlex(fin, { material: pet }).stiffnessNPerMm;
     expect(kHoneycomb).toBeGreaterThan(kPhenolic0);
     expect(kPhenolic0).toBeGreaterThan(kPet);
@@ -441,7 +447,10 @@ describe('3D-printed core + composite skin sandwich CLT solver & recommender', (
     expect(glass4oz.gsm).toBe(135);
 
     const solidPhenolic = FIN_FLEX_MATERIALS.find((m) => m.id === 'phenolic-linen')!;
-    const kBare = analyzeFinFlex(fin, { material: solidPhenolic, weaveAngleDeg: 0 }).stiffnessNPerMm;
+    const kBare = analyzeFinFlex(fin, {
+      material: solidPhenolic,
+      weaveAngleDeg: 0,
+    }).stiffnessNPerMm;
     const layup4oz = createSandwichLayup(phenolicCore, 100, glass4oz, 1);
     const k4oz = analyzeFinFlex(fin, { sandwich: layup4oz }).stiffnessNPerMm;
     expect(k4oz).toBeGreaterThan(kBare);
@@ -452,6 +461,67 @@ describe('3D-printed core + composite skin sandwich CLT solver & recommender', (
     expect(rec.candidates.every((c) => c.layup.infillPercent === 100)).toBe(true);
     expect(rec.candidates.some((c) => c.layup.skin.gsm === 135 && c.layup.pliesPerSide === 1)).toBe(
       true,
+    );
+  });
+
+  it('computes sandwich core cyclic-fatigue, root shear, and PLA thermal advisories', () => {
+    const fin = defaultFinDesign('side', 'left');
+    const pla = FIN_SANDWICH_CORES.find((c) => c.id === 'pla')!;
+    const petg = FIN_SANDWICH_CORES.find((c) => c.id === 'petg')!;
+    const glass4oz = FIN_SKIN_CLOTHS.find((s) => s.id === 'eglass-135-hand')!;
+    const carbon200 = FIN_SKIN_CLOTHS.find((s) => s.id === 'carbon-200-vac')!;
+
+    // Solid G10 fin omits coreDurability.
+    const solid = analyzeFinFlex(fin);
+    expect(solid.coreDurability).toBeUndefined();
+
+    // 100% infill PLA with E-glass emits an informational thermal/fatigue advisory.
+    const pla100Glass = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(pla, 100, glass4oz, 1),
+      loadN: 80,
+    });
+    expect(pla100Glass.coreDurability).toBeDefined();
+    expect(pla100Glass.coreDurability!.peakCoreStrainPct).toBeGreaterThan(0);
+    expect(pla100Glass.coreDurability!.rootShearMPa).toBeGreaterThan(0);
+    const infoPla = pla100Glass.coreDurability!.advisories.find((a) => a.code === 'pla-thermal');
+    expect(infoPla?.severity).toBe('info');
+    expect(infoPla?.message).toMatch(/55 °C/);
+
+    // Carbon skin on PLA escalates the thermal advisory to a warning mentioning black carbon skins.
+    const pla100Carbon = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(pla, 100, carbon200, 1),
+      loadN: 80,
+    });
+    const warnCarbon = pla100Carbon.coreDurability!.advisories.find(
+      (a) => a.code === 'pla-thermal',
+    );
+    expect(warnCarbon?.severity).toBe('warning');
+    expect(warnCarbon?.message).toMatch(/black carbon skins/);
+
+    // Heavy load on a 30% infill PLA core triggers cyclic bending fatigue and root shear warnings.
+    const pla30Heavy = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(pla, 30, glass4oz, 1),
+      loadN: 250,
+    });
+    const dur30 = pla30Heavy.coreDurability!;
+    expect(
+      dur30.advisories.some((a) => a.code === 'core-fatigue' && a.severity === 'warning'),
+    ).toBe(true);
+    expect(dur30.advisories.some((a) => a.code === 'core-shear' && a.severity === 'warning')).toBe(
+      true,
+    );
+
+    // 100% infill PETG under the same heavy load has strictly higher fatigue and shear margins and no thermal warning.
+    const petg100Heavy = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(petg, 100, glass4oz, 1),
+      loadN: 250,
+    });
+    expect(petg100Heavy.coreDurability!.coreFatigueSf).toBeGreaterThan(dur30.coreFatigueSf);
+    expect(petg100Heavy.coreDurability!.coreShearFatigueSf).toBeGreaterThan(
+      dur30.coreShearFatigueSf,
+    );
+    expect(petg100Heavy.coreDurability!.advisories.some((a) => a.code === 'pla-thermal')).toBe(
+      false,
     );
   });
 });

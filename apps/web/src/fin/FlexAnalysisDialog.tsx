@@ -1195,7 +1195,9 @@ export function FlexAnalysisDialog({
                               : 'border-border/70 bg-background/50 text-foreground/85 hover:border-border hover:bg-muted/40'
                           }`}
                         >
-                          <div className="text-[11px] font-medium leading-tight">{scheduleText}</div>
+                          <div className="text-[11px] font-medium leading-tight">
+                            {scheduleText}
+                          </div>
                           <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] leading-tight tabular-nums text-muted-foreground">
                             <span>{cand.layup.skinThicknessMm.toFixed(2)} mm/side</span>
                             <span className="flex items-center gap-1.5">
@@ -1239,15 +1241,12 @@ export function FlexAnalysisDialog({
                   )}
                   {!sandwichRec.withinRange && (
                     <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-200">
-                      <AlertTriangle
-                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                        aria-hidden="true"
-                      />
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>
                         Skin-only range:{' '}
                         {nPerMmToKgPer10Mm(sandwichRec.achievableMinNPerMm).toFixed(1)}–
-                        {nPerMmToKgPer10Mm(sandwichRec.achievableMaxNPerMm).toFixed(1)} kg / 10
-                        mm* — adjust thickness in Step 4 below.
+                        {nPerMmToKgPer10Mm(sandwichRec.achievableMaxNPerMm).toFixed(1)} kg / 10 mm*
+                        — adjust thickness in Step 4 below.
                       </span>
                     </div>
                   )}
@@ -1485,6 +1484,80 @@ export function FlexAnalysisDialog({
             <div className="rounded-xl border border-border/70 bg-slate-950/55 px-3 py-2">
               <HeroFinFlexSvg analysis={analysis} loadLabel={loadLabel} showWeave={isWoven} />
             </div>
+
+            {/* Core cyclic fatigue, root shear, and thermal durability diagnostics (sandwich cores) */}
+            {analysis.coreDurability && (
+              <div
+                className="space-y-2 rounded-xl border border-border/70 bg-muted/15 px-3.5 py-2.5 text-xs"
+                data-testid="core-durability-panel"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] tabular-nums">
+                  <span className="font-semibold uppercase tracking-wider text-muted-foreground">
+                    Core durability ({analysis.sandwich?.core.label})
+                  </span>
+                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-0.5 text-muted-foreground">
+                    <span>
+                      Core strain:{' '}
+                      <strong
+                        className={
+                          analysis.coreDurability.coreFatigueSf < 1.2 ||
+                          (analysis.sandwich?.core.id === 'pla' &&
+                            analysis.coreDurability.peakCoreStrainPct >= 0.5)
+                            ? 'text-amber-300'
+                            : 'text-foreground'
+                        }
+                      >
+                        {analysis.coreDurability.peakCoreStrainPct.toFixed(2)}%
+                      </strong>
+                    </span>
+                    <span>
+                      Cyclic fatigue:{' '}
+                      <strong
+                        className={
+                          analysis.coreDurability.coreFatigueSf < 1.2
+                            ? 'text-amber-300'
+                            : 'text-emerald-300'
+                        }
+                      >
+                        {analysis.coreDurability.coreFatigueSf > 99
+                          ? '>99×'
+                          : `${analysis.coreDurability.coreFatigueSf.toFixed(1)}×`}
+                      </strong>
+                    </span>
+                    <span>
+                      Root shear:{' '}
+                      <strong
+                        className={
+                          analysis.coreDurability.coreShearFatigueSf < 1.2
+                            ? 'text-amber-300'
+                            : 'text-foreground'
+                        }
+                      >
+                        {analysis.coreDurability.rootShearMPa.toFixed(2)} MPa (
+                        {analysis.coreDurability.coreShearFatigueSf > 99
+                          ? '>99×'
+                          : `${analysis.coreDurability.coreShearFatigueSf.toFixed(1)}×`}
+                        )
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+                {analysis.coreDurability.advisories.map((adv) => (
+                  <div
+                    key={adv.code}
+                    role={adv.severity === 'warning' ? 'alert' : 'note'}
+                    className={`flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-[11px] leading-snug ${
+                      adv.severity === 'warning'
+                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                        : 'border-sky-500/30 bg-sky-500/10 text-sky-200'
+                    }`}
+                  >
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{adv.message}</span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Bottom Row: Edge Bend / Weave Curve (left) + Twist Guide & Lab Footnote (right) */}
             <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[0.88fr_1.12fr]">
