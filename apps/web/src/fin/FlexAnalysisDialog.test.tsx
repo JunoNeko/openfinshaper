@@ -118,7 +118,7 @@ describe('<FlexAnalysisDialog />', () => {
     );
 
     const select = screen.getByLabelText('Laminate material');
-    fireEvent.change(select, { target: { value: 'sandwich:pla' } });
+    fireEvent.change(select, { target: { value: 'sandwich:petg' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply laminate schedule' }));
 
     expect(screen.getByRole('status').textContent).toMatch(
@@ -129,7 +129,7 @@ describe('<FlexAnalysisDialog />', () => {
     expect(stored.sides).toBe('both');
     expect(stored.tab).toBe(true);
     expect(stored.thickness).toBeGreaterThan(0);
-    expect(stored.schedule?.coreLabel).toBe('PLA (3D print)');
+    expect(stored.schedule?.coreLabel).toBe('PETG (3D print)');
     unmount();
 
     // Settings shows the tuned laminate note and Cancel laminate returns thickness to 0.
@@ -143,7 +143,7 @@ describe('<FlexAnalysisDialog />', () => {
       />,
     );
     expect(screen.getByRole('region', { name: 'Tuned laminate schedule' })).toBeTruthy();
-    expect(screen.getByText(/PLA \(3D print\)/)).toBeTruthy();
+    expect(screen.getByText(/PETG \(3D print\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel laminate' }));
     expect(readCoreSettings().thickness).toBe(0);
     expect(readCoreSettings().schedule).toBeNull();
@@ -169,7 +169,7 @@ describe('<FlexAnalysisDialog />', () => {
     localStorage.removeItem('bs.fin.core');
   });
 
-  it('shows core fatigue, root shear, and PLA thermal advisories only for sandwich cores', () => {
+  it('shows core fatigue and root shear readouts only for sandwich cores and omits PLA', () => {
     const fin = defaultFinDesign('side', 'left');
     act(() => finStore.getState().load(fin));
     render(<FlexAnalysisDialog design={fin} units={mm} onClose={() => {}} />);
@@ -177,14 +177,16 @@ describe('<FlexAnalysisDialog />', () => {
     // Default solid G10 does not render the sandwich core durability panel.
     expect(screen.queryByTestId('core-durability-panel')).toBeNull();
 
-    // Selecting PLA sandwich core renders strain, fatigue margin, root shear, and 55 °C advisory.
+    // PLA is omitted from sandwich options; PETG renders strain, cyclic fatigue, and root shear.
     const select = screen.getByLabelText('Laminate material');
-    fireEvent.change(select, { target: { value: 'sandwich:pla' } });
+    const optionValues = Array.from(select.querySelectorAll('option')).map((o) => o.value);
+    expect(optionValues).not.toContain('sandwich:pla');
+
+    fireEvent.change(select, { target: { value: 'sandwich:petg' } });
 
     const panel = screen.getByTestId('core-durability-panel');
     expect(panel.textContent).toMatch(/Core strain:/);
     expect(panel.textContent).toMatch(/Cyclic fatigue:/);
     expect(panel.textContent).toMatch(/Root shear:/);
-    expect(panel.textContent).toMatch(/PLA softens near 55 °C/);
   });
 });

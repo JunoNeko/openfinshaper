@@ -187,8 +187,6 @@ export interface FinSandwichCore {
   readonly fatigueRatio: number;
   /** Solid (100% infill) transverse interlaminar shear strength (MPa). */
   readonly shearStrengthMPa: number;
-  /** Heat-deflection / glass-transition advisory temperature (°C) when below beach/car temps. */
-  readonly maxServiceTempC?: number;
   /** True for solid milled/sheet cores (e.g. linen phenolic) that do not have 3D-print infill tiers. */
   readonly solidOnly?: boolean;
 }
@@ -233,16 +231,6 @@ export const FIN_SANDWICH_CORES: readonly FinSandwichCore[] = [
     strengthMPa: 115,
     fatigueRatio: 0.38,
     shearStrengthMPa: 30,
-  },
-  {
-    id: 'pla',
-    label: 'PLA (3D print)',
-    eSolidGPa: 3.0,
-    nu: 0.35,
-    strengthMPa: 55,
-    fatigueRatio: 0.28,
-    shearStrengthMPa: 20,
-    maxServiceTempC: 55,
   },
   {
     id: 'petg',
@@ -544,7 +532,7 @@ export interface FlexMeshNode {
 /** One triangle of the solved plate mesh, indexing into `FlexAnalysis.nodes`. */
 export type FlexTriangle = readonly [number, number, number];
 
-export type CoreDurabilityCode = 'core-fatigue' | 'core-shear' | 'pla-thermal';
+export type CoreDurabilityCode = 'core-fatigue' | 'core-shear';
 
 export interface CoreDurabilityAdvisory {
   readonly code: CoreDurabilityCode;
@@ -552,7 +540,7 @@ export interface CoreDurabilityAdvisory {
   readonly message: string;
 }
 
-/** Cyclic bending fatigue, root transverse shear, and thermal durability diagnostics for sandwich cores. */
+/** Cyclic bending fatigue and root transverse shear durability diagnostics for sandwich cores. */
 export interface CoreDurabilityCheck {
   /** Peak von Mises bending strain at the core–skin interface under `loadN` (%). */
   readonly peakCoreStrainPct: number;
@@ -1669,12 +1657,11 @@ const analyzePreparedMesh = (
     const coreShearFatigueSf = rootShearMPa > 1e-6 ? coreShearFatigueLimitMPa / rootShearMPa : 999;
 
     const advisories: CoreDurabilityAdvisory[] = [];
-    const plaStrainThreshold = sandwich.core.id === 'pla' ? 0.5 : Infinity;
-    if (coreFatigueSf < 1.2 || peakCoreStrainPct >= plaStrainThreshold) {
+    if (coreFatigueSf < 1.2) {
       advisories.push({
         code: 'core-fatigue',
         severity: 'warning',
-        message: `Cyclic core bending fatigue risk (${peakCoreStrainPct.toFixed(2)}% core strain, ${coreFatigueSf.toFixed(1)}× fatigue margin). Add skin plies, stiffen target, or use a tougher core (PETG / ASA / PET-CF).`,
+        message: `Cyclic core bending fatigue risk (${peakCoreStrainPct.toFixed(2)}% core strain, ${coreFatigueSf.toFixed(1)}× fatigue margin). Add skin plies, stiffen target, or use a stiffer core (PET-CF / PPS-CF / PPA-CF).`,
       });
     }
     if (coreShearFatigueSf < 1.2) {
@@ -1682,18 +1669,6 @@ const analyzePreparedMesh = (
         code: 'core-shear',
         severity: 'warning',
         message: `Root core shear (${rootShearMPa.toFixed(2)} MPa) nears ${sandwich.infillPercent}% infill cyclic shear limit (${coreShearFatigueSf.toFixed(1)}×). Use 100% infill through the root/tab to avoid delamination.`,
-      });
-    }
-    if (sandwich.core.maxServiceTempC !== undefined) {
-      const darkCarbon = sandwich.skin.fiber === 'carbon';
-      const partialInfill = sandwich.infillPercent < 100;
-      advisories.push({
-        code: 'pla-thermal',
-        severity: partialInfill || darkCarbon ? 'warning' : 'info',
-        message:
-          `PLA softens near ${sandwich.core.maxServiceTempC} °C (hot cars/sun` +
-          (darkCarbon ? ', especially under black carbon skins' : '') +
-          `) and has lower cyclic fatigue life than PETG, ASA, or PET-CF. Best for prototypes or cool-water tests — print 100% infill and wrap skins continuously over the tab.`,
       });
     }
 

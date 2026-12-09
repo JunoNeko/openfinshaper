@@ -1500,9 +1500,7 @@ export function FlexAnalysisDialog({
                       Core strain:{' '}
                       <strong
                         className={
-                          analysis.coreDurability.coreFatigueSf < 1.2 ||
-                          (analysis.sandwich?.core.id === 'pla' &&
-                            analysis.coreDurability.peakCoreStrainPct >= 0.5)
+                          analysis.coreDurability.coreFatigueSf < 1.2
                             ? 'text-amber-300'
                             : 'text-foreground'
                         }

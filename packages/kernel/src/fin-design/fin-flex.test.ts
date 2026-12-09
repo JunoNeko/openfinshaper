@@ -415,7 +415,8 @@ describe('3D-printed core + composite skin sandwich CLT solver & recommender', (
   it('recommends diverse sandwich laminate schedules matching target stiffness and supports thickness tuning', () => {
     const fin = defaultFinDesign('side', 'left');
     const ppa = FIN_SANDWICH_CORES.find((c) => c.id === 'ppa-cf')!;
-    const pla = FIN_SANDWICH_CORES.find((c) => c.id === 'pla')!;
+    const petg = FIN_SANDWICH_CORES.find((c) => c.id === 'petg')!;
+    expect(FIN_SANDWICH_CORES.some((c) => c.id === 'pla')).toBe(false);
 
     const recPpa = recommendSandwichSchedules(fin, 11.0, ppa);
     expect(recPpa.withinRange).toBe(true);
@@ -425,9 +426,9 @@ describe('3D-printed core + composite skin sandwich CLT solver & recommender', (
     expect(best.isBestMatch).toBe(true);
     expect(Math.abs(best.stiffnessNPerMm - 11.0)).toBeLessThan(2.5);
 
-    const recPla = recommendSandwichSchedules(fin, 10.0, pla);
-    expect(recPla.withinRange).toBe(true);
-    expect(recPla.candidates.length).toBeGreaterThanOrEqual(3);
+    const recPetg = recommendSandwichSchedules(fin, 10.0, petg);
+    expect(recPetg.withinRange).toBe(true);
+    expect(recPetg.candidates.length).toBeGreaterThanOrEqual(3);
 
     // Geometry tuning works seamlessly with a sandwich layup.
     const tuned = tuneDesignForStiffness(fin, 14.0, 0, {
@@ -464,46 +465,24 @@ describe('3D-printed core + composite skin sandwich CLT solver & recommender', (
     );
   });
 
-  it('computes sandwich core cyclic-fatigue, root shear, and PLA thermal advisories', () => {
+  it('computes sandwich core cyclic-fatigue and root transverse-shear advisories', () => {
     const fin = defaultFinDesign('side', 'left');
-    const pla = FIN_SANDWICH_CORES.find((c) => c.id === 'pla')!;
     const petg = FIN_SANDWICH_CORES.find((c) => c.id === 'petg')!;
+    const ppa = FIN_SANDWICH_CORES.find((c) => c.id === 'ppa-cf')!;
     const glass4oz = FIN_SKIN_CLOTHS.find((s) => s.id === 'eglass-135-hand')!;
-    const carbon200 = FIN_SKIN_CLOTHS.find((s) => s.id === 'carbon-200-vac')!;
 
     // Solid G10 fin omits coreDurability.
     const solid = analyzeFinFlex(fin);
     expect(solid.coreDurability).toBeUndefined();
 
-    // 100% infill PLA with E-glass emits an informational thermal/fatigue advisory.
-    const pla100Glass = analyzeFinFlex(fin, {
-      sandwich: createSandwichLayup(pla, 100, glass4oz, 1),
-      loadN: 80,
+    // Heavy load on a 30% infill PETG core triggers cyclic bending fatigue and root shear warnings.
+    const petg30Heavy = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(petg, 30, glass4oz, 1),
+      loadN: 350,
     });
-    expect(pla100Glass.coreDurability).toBeDefined();
-    expect(pla100Glass.coreDurability!.peakCoreStrainPct).toBeGreaterThan(0);
-    expect(pla100Glass.coreDurability!.rootShearMPa).toBeGreaterThan(0);
-    const infoPla = pla100Glass.coreDurability!.advisories.find((a) => a.code === 'pla-thermal');
-    expect(infoPla?.severity).toBe('info');
-    expect(infoPla?.message).toMatch(/55 °C/);
-
-    // Carbon skin on PLA escalates the thermal advisory to a warning mentioning black carbon skins.
-    const pla100Carbon = analyzeFinFlex(fin, {
-      sandwich: createSandwichLayup(pla, 100, carbon200, 1),
-      loadN: 80,
-    });
-    const warnCarbon = pla100Carbon.coreDurability!.advisories.find(
-      (a) => a.code === 'pla-thermal',
-    );
-    expect(warnCarbon?.severity).toBe('warning');
-    expect(warnCarbon?.message).toMatch(/black carbon skins/);
-
-    // Heavy load on a 30% infill PLA core triggers cyclic bending fatigue and root shear warnings.
-    const pla30Heavy = analyzeFinFlex(fin, {
-      sandwich: createSandwichLayup(pla, 30, glass4oz, 1),
-      loadN: 250,
-    });
-    const dur30 = pla30Heavy.coreDurability!;
+    const dur30 = petg30Heavy.coreDurability!;
+    expect(dur30.peakCoreStrainPct).toBeGreaterThan(0);
+    expect(dur30.rootShearMPa).toBeGreaterThan(0);
     expect(
       dur30.advisories.some((a) => a.code === 'core-fatigue' && a.severity === 'warning'),
     ).toBe(true);
@@ -511,17 +490,21 @@ describe('3D-printed core + composite skin sandwich CLT solver & recommender', (
       true,
     );
 
-    // 100% infill PETG under the same heavy load has strictly higher fatigue and shear margins and no thermal warning.
+    // 100% infill PETG and PPA-CF under the same heavy load have strictly higher fatigue and shear margins.
     const petg100Heavy = analyzeFinFlex(fin, {
       sandwich: createSandwichLayup(petg, 100, glass4oz, 1),
-      loadN: 250,
+      loadN: 350,
+    });
+    const ppa100Heavy = analyzeFinFlex(fin, {
+      sandwich: createSandwichLayup(ppa, 100, glass4oz, 1),
+      loadN: 350,
     });
     expect(petg100Heavy.coreDurability!.coreFatigueSf).toBeGreaterThan(dur30.coreFatigueSf);
     expect(petg100Heavy.coreDurability!.coreShearFatigueSf).toBeGreaterThan(
       dur30.coreShearFatigueSf,
     );
-    expect(petg100Heavy.coreDurability!.advisories.some((a) => a.code === 'pla-thermal')).toBe(
-      false,
+    expect(ppa100Heavy.coreDurability!.coreFatigueSf).toBeGreaterThan(
+      petg100Heavy.coreDurability!.coreFatigueSf,
     );
   });
 });
