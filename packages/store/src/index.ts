@@ -9,6 +9,13 @@ export {
   type FinSelection,
 } from './fin-store';
 export {
+  createFitBoardStore,
+  prepopulateBoardWithFin,
+  type BoardSourceFormat,
+  type BoardSourceMeta,
+  type FitBoardState,
+} from './fit-board-store';
+export {
   addSlice,
   applyNaca,
   clampEdit,

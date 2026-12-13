@@ -1,5 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** @openshaper/io — native `.fin.json` and `.finpanel.json` readers and writers. */
+/** @openshaper/io — fin and board file readers and writers. */
+export type { ImportWarning, ImportWarningSeverity } from './import-warning';
+export { parseBrd, parseBrdFile } from './brd-reader';
+export type { ParsedBrd, BrdMetadataValue } from './brd-reader';
+export { brdHasUnwritableChannels, brdUnwritableRefPoints, writeBrd } from './brd-writer';
+export type { BrdWriteMetadata } from './brd-writer';
+export { decodeXmlBytes, parseS3d, parseS3dx } from './s3d-reader';
+export type { ParsedS3d, ParsedS3dx } from './s3d-reader';
+export { decryptBrd, isEncryptedBrd, latin1Encode } from './legacy-crypto';
+export {
+  writeBoardJson,
+  readBoardJson,
+  BoardJsonError,
+  BOARD_JSON_VERSION,
+  type BoardJson,
+  type ReadBoardJsonResult,
+} from './board-json';
 export {
   writeFinJson,
   readFinJson,

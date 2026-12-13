@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Right-hand Fins panel for Fit Fins (ported from OpenShaper Print Version's `FinPanel`).
+ *
+ * Includes setup & fin system selectors, FCS plug cants, Choose fins, Symmetrical mirror
+ * toggle, P1/S2/P3/S4... fin slot chips, per-fin placement inspector (fin dot from tail,
+ * fin dot from rail, toe-in, between fin dots), and live deck-breakthrough / rail-gap /
+ * channel-straddle clearance warnings (`cavityProblems`).
+ */
+import {
+  CANARD_BOXES,
+  CANARD_BOX_LABELS,
+  DEFAULT_CANARD_PLUG_CANT,
+  FIN_SETUPS,
+  FIN_SETUP_LABELS,
+  FIN_SYSTEMS,
+  FIN_SYSTEM_LABELS,
+  canardBoxAvailable,
+  cavityProblems,
+  finCavities,
+  finGroups,
+  finLabel,
+  finSetOf,
+  mirrorFinIndex,
+  resolveFins,
+  type CanardBox,
+  type FinDesign,
+  type FinGroup,
+  type FinSpec,
+  type PlugCant,
+  type PlugCantGroup,
+} from '@openshaper/kernel';
+import type { FitBoardState } from '@openshaper/store';
+import { Button, Checkbox, Panel, PanelBody, PanelHeader, PanelTitle } from '@openshaper/ui';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import type { StoreApi } from 'zustand/vanilla';
+import { DegField, LenField } from '../../components/fields';
+import { cmToUnitNumber, unitDecimals, unitSuffix, type LengthUnit } from '../../format';
+import { FinThumb, FitFinChooser } from './FitFinChooser';
+
+const sideLabel = (side: -1 | 0 | 1): string =>
+  side === 0 ? 'Center' : side < 0 ? 'Port' : 'Starboard';
+
+const finName = (side: -1 | 0 | 1, group: FinGroup | undefined): string =>
+  `${sideLabel(side)} ${group === 'canard' ? 'canard' : 'fin'}`;
+
+const CANARD_OPTIONS = CANARD_BOXES.map((b) => ({
+  value: b,
+  label: canardBoxAvailable(b) ? CANARD_BOX_LABELS[b] : `${CANARD_BOX_LABELS[b]} (coming soon)`,
+  disabled: !canardBoxAvailable(b),
+}));
+
+const PLUG_CANTS: { value: string; label: string }[] = [
+  { value: '5', label: '5°' },
+  { value: '9', label: '9°' },
+];
+
+function SelectBox<T extends string>({
+  value,
+  onChange,
+  options,
+  title,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: readonly { value: T; label: string; disabled?: boolean }[];
+  title: string;
+}) {
+  return (
+    <select
+      aria-label={title}
+      title={title}
+      value={value}
+      onChange={(e) => onChange(e.target.value as T)}
+      className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+    >
+      {options.map((o) => (
+        <option key={o.value} value={o.value} disabled={o.disabled}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function FinInspector({
+  store,
+  units,
+  index,
+  spec,
+  group,
+  pairDistanceCm,
+  onChange,
+}: {
+  store: StoreApi<FitBoardState>;
+  units: LengthUnit;
+  index: number;
+  spec: FinSpec;
+  group: FinGroup | undefined;
+  pairDistanceCm: number | null;
+  onChange: () => void;
+}) {
+  const patch = (p: Partial<FinSpec>) => store.getState().updateFin(index, p);
+  return (
+    <div className="space-y-1.5 rounded-md border border-border px-2.5 py-2 text-xs">
+      <div className="font-medium text-muted-foreground">{finName(spec.side, group)}</div>
+      <div className="flex items-center gap-2">
+        {spec.design && <FinThumb design={spec.design} className="h-8 w-10" />}
+        <span className="min-w-0 flex-1 truncate">{finLabel(spec)}</span>
+        <Button size="sm" variant="secondary" onClick={onChange}>
+          Change
+        </Button>
+      </div>
+      <LenField
+        label="Fin dot from tail"
+        valueCm={spec.trailingFromTail}
+        units={units}
+        onCommit={(v) => patch({ trailingFromTail: Math.max(0, v) })}
+      />
+      {spec.side !== 0 && (
+        <>
+          <LenField
+            label="Fin dot from rail"
+            valueCm={spec.insetFromRail}
+            units={units}
+            onCommit={(v) => patch({ insetFromRail: Math.max(0, v) })}
+          />
+          <DegField label="Toe-in" value={spec.toe} onCommit={(v) => patch({ toe: v })} />
+        </>
+      )}
+      {pairDistanceCm !== null && (
+        <div className="flex items-center gap-2 border-t border-border/60 pt-1.5">
+          <span className="flex-1 text-muted-foreground">Between fin dots</span>
+          <output aria-label="Between fin dots" className="w-20 px-2 tabular-nums text-foreground">
+            {cmToUnitNumber(pairDistanceCm, units).toFixed(unitDecimals(units))}
+          </output>
+          <span className="w-6 text-xs text-muted-foreground">{unitSuffix(units)}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlugCants({ store }: { store: StoreApi<FitBoardState> }) {
+  const cfg = useSyncExternalStore(store.subscribe, () => store.getState().board?.fins);
+  if (!cfg) return null;
+  const groups = finGroups(cfg.setup);
+  const fcs = cfg.system === 'fcs-ii' || cfg.system === 'fcs-x2';
+  const canards = groups.includes('canard') && (cfg.canardBox ?? 'fcs-single') === 'fcs-single';
+  if (!fcs && !canards) return null;
+  const row = (which: PlugCantGroup, label: string) => (
+    <label className="flex items-center gap-2 text-xs">
+      <span className="flex-1 text-muted-foreground">{label}</span>
+      <SelectBox
+        value={String(cfg.plugCant?.[which] ?? (which === 'canard' ? DEFAULT_CANARD_PLUG_CANT : 5))}
+        onChange={(v) => store.getState().setPlugCant(which, Number(v) as PlugCant)}
+        options={PLUG_CANTS}
+        title={label}
+      />
+    </label>
+  );
+  return (
+    <div className="space-y-1">
+      {canards && row('canard', 'Canard plugs')}
+      {fcs &&
+        groups.includes('side') &&
+        row(
+          'front',
+          groups.includes('rear') ? 'Front plugs' : groups.includes('canard') ? 'Twin plugs' : 'Side plugs',
+        )}
+      {fcs && groups.includes('rear') && row('rear', 'Rear plugs')}
+      {fcs && groups.includes('centre') && (
+        <p className="text-xs text-muted-foreground">Centre plug 0°.</p>
+      )}
+    </div>
+  );
+}
+
+export function FitFinPanel({
+  store,
+  units,
+  activeFin,
+  activeFinName,
+}: {
+  store: StoreApi<FitBoardState>;
+  units: LengthUnit;
+  activeFin: FinDesign | null;
+  activeFinName: string;
+}) {
+  const board = useSyncExternalStore(store.subscribe, () => store.getState().board);
+  const selectedFin = useSyncExternalStore(store.subscribe, () => store.getState().selectedFin);
+  const [choosing, setChoosing] = useState<null | 'set' | 'fin'>(null);
+
+  const problems = useMemo(
+    () => (board ? cavityProblems(board, finCavities(board)) : []),
+    [board],
+  );
+  const resolved = useMemo(() => (board ? resolveFins(board) : []), [board]);
+
+  if (!board) return null;
+  const cfg = board.fins;
+  const pairDistanceCm = (() => {
+    if (selectedFin == null) return null;
+    const partner = mirrorFinIndex(cfg.fins, selectedFin);
+    if (partner === null) return null;
+    const a = resolved[selectedFin]?.dot;
+    const b = resolved[partner]?.dot;
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : null;
+  })();
+  const set = finSetOf(cfg);
+  const groups = finGroups(cfg.setup);
+  const twinzer = groups.includes('canard');
+
+  const systemSel = (
+    <SelectBox
+      value={cfg.system}
+      onChange={(s) => store.getState().setFinSystem(s)}
+      options={FIN_SYSTEMS.map((s) => ({ value: s, label: FIN_SYSTEM_LABELS[s] }))}
+      title={twinzer ? 'Twin fin box' : 'Fin system'}
+    />
+  );
+
+  return (
+    <Panel>
+      <PanelHeader>
+        <PanelTitle>Fins</PanelTitle>
+      </PanelHeader>
+      <PanelBody className="space-y-2.5 text-sm">
+        <div className="flex items-center gap-2">
+          <SelectBox
+            value={cfg.setup}
+            onChange={(s) => store.getState().setFinSetup(s)}
+            options={FIN_SETUPS.map((s) => ({ value: s, label: FIN_SETUP_LABELS[s] }))}
+            title="Fin setup"
+          />
+          {cfg.setup !== 'none' && !twinzer && systemSel}
+        </div>
+
+        {cfg.setup !== 'none' && (
+          <>
+            {twinzer && (
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-2 text-xs">
+                  <span className="flex-1 text-muted-foreground">Twin box</span>
+                  {systemSel}
+                </label>
+                <label className="flex items-center gap-2 text-xs">
+                  <span className="flex-1 text-muted-foreground">Canard box</span>
+                  <SelectBox
+                    value={cfg.canardBox ?? 'fcs-single'}
+                    onChange={(b: CanardBox) => store.getState().setCanardBox(b)}
+                    options={CANARD_OPTIONS}
+                    title="Canard box"
+                  />
+                </label>
+              </div>
+            )}
+            <PlugCants store={store} />
+            <div className="flex items-center gap-2 text-xs">
+              <span className="min-w-0 flex-1 truncate">
+                <span className="text-muted-foreground">Fins: </span>
+                <span className="font-medium">
+                  {set ? `${set.set.label} ${set.size}` : 'Mixed'}
+                </span>
+              </span>
+              <Button size="sm" variant="secondary" onClick={() => setChoosing('set')}>
+                Choose fins
+              </Button>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <Checkbox
+                checked={cfg.symmetrical}
+                onChange={(e) => store.getState().setFinSymmetrical(e.target.checked)}
+              />
+              Symmetrical (mirror port/starboard edits)
+            </label>
+            <div className="flex flex-wrap gap-1">
+              {cfg.fins.map((f, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => store.getState().selectFin(selectedFin === i ? null : i)}
+                  className={`flex min-w-8 items-center justify-center rounded px-2 py-0.5 text-xs font-medium transition-colors ${
+                    selectedFin === i
+                      ? 'bg-[#F59E0B] text-[#07101C]'
+                      : 'border border-border text-muted-foreground hover:text-foreground'
+                  }`}
+                  title={`${finName(f.side, groups[i])}: ${finLabel(f)}`}
+                >
+                  {sideLabel(f.side)[0]}
+                  {i + 1}
+                </button>
+              ))}
+            </div>
+            {selectedFin != null && cfg.fins[selectedFin] && (
+              <FinInspector
+                store={store}
+                units={units}
+                index={selectedFin}
+                spec={cfg.fins[selectedFin]!}
+                group={groups[selectedFin]}
+                pairDistanceCm={pairDistanceCm}
+                onChange={() => setChoosing('fin')}
+              />
+            )}
+            {problems.length > 0 && (
+              <ul
+                role="alert"
+                className="space-y-1 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive"
+              >
+                {problems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            )}
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              Fins are placed by the fin dot, the root of the trailing edge: drag it on the outline,
+              or type its distances. Choosing another fin moves the box, not the dot. Fins follow
+              the rail and rocker, and are saved with the board.
+            </p>
+          </>
+        )}
+      </PanelBody>
+      {choosing && (
+        <FitFinChooser
+          store={store}
+          board={board}
+          finIndex={choosing === 'fin' ? selectedFin : null}
+          activeFin={activeFin}
+          activeFinName={activeFinName}
+          onClose={() => setChoosing(null)}
+        />
+      )}
+    </Panel>
+  );
+}

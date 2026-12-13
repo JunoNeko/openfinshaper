@@ -86,6 +86,7 @@ import { InstagramIcon } from '../components/marks';
 import { INSTAGRAM_URL } from '../seo/site';
 import { FlexAnalysisDialog } from './FlexAnalysisDialog';
 import { PanelSetupDialog } from './PanelSetupDialog';
+import { FitFinsOverlay } from './fit/FitFinsOverlay';
 import { BUILD_COMMIT, BUILD_TIME, buildLabel } from '../build-info';
 import { FacingDialog, VECTOR_ACCEPT, readVectorFile } from './VectorImport';
 import type { Ghost } from './ghost';
@@ -123,6 +124,36 @@ const FinPreview3D = lazy(() =>
   import('@openshaper/render3d').then((m) => ({ default: m.FinPreview3D })),
 );
 
+/** Diagonal blue-and-white surfboard badge for launching the Fit Fins overlay from the 3D view. */
+function FitFinsIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 28 28"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect
+        x="1"
+        y="1"
+        width="26"
+        height="26"
+        rx="7"
+        fill="#0B1320"
+        stroke="#27364B"
+        strokeWidth="1.25"
+      />
+      <path
+        d="M21.2 6.8C17.2 7.1 12.6 9.5 9.6 12.9C7.4 15.4 6.5 18.2 7.2 20.8C9.8 21.5 12.6 20.6 15.1 18.4C18.5 15.4 20.9 10.8 21.2 6.8Z"
+        fill="#0066FF"
+        stroke="#FFFFFF"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function Preview({
   frameKey,
   view,
@@ -133,6 +164,7 @@ function Preview({
   minThickness,
   laminateSchedule,
   onOpenLaminateInfo,
+  onOpenFitFins,
 }: {
   frameKey: string;
   view: FinPreviewView;
@@ -144,6 +176,7 @@ function Preview({
   units: LengthUnit;
   laminateSchedule?: ActiveLaminateSchedule | null;
   onOpenLaminateInfo?: () => void;
+  onOpenFitFins?: () => void;
 }) {
   const design = useSettledDesign(finStore);
   const position = useFinState(finStore, (s) => s.design?.position);
@@ -171,20 +204,34 @@ function Preview({
         cuts={cuts}
         units={units}
       />
-      {laminateSchedule && onOpenLaminateInfo && (
-        <div className="absolute right-2 top-2 z-10">
-          <Tooltip
-            label={`Laminated core: ${laminateSchedule.coreLabel} (${laminateSchedule.skinThicknessMm.toFixed(2)} mm/face) — click for schedule & cancel`}
-          >
-            <button
-              type="button"
-              aria-label="Laminated core active"
-              onClick={onOpenLaminateInfo}
-              className="rounded-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+      {(onOpenFitFins || (laminateSchedule && onOpenLaminateInfo)) && (
+        <div className="absolute right-2 top-2 z-10 flex flex-col items-end gap-1.5">
+          {onOpenFitFins && (
+            <Tooltip label="Fit fins on a board">
+              <button
+                type="button"
+                aria-label="Fit fins on a board"
+                onClick={onOpenFitFins}
+                className="rounded-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              >
+                <FitFinsIcon className="h-8 w-8 shadow-md" />
+              </button>
+            </Tooltip>
+          )}
+          {laminateSchedule && onOpenLaminateInfo && (
+            <Tooltip
+              label={`Laminated core: ${laminateSchedule.coreLabel} (${laminateSchedule.skinThicknessMm.toFixed(2)} mm/face) — click for schedule & cancel`}
             >
-              <LaminateWeaveIcon className="h-8 w-8 shadow-md" />
-            </button>
-          </Tooltip>
+              <button
+                type="button"
+                aria-label="Laminated core active"
+                onClick={onOpenLaminateInfo}
+                className="rounded-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              >
+                <LaminateWeaveIcon className="h-8 w-8 shadow-md" />
+              </button>
+            </Tooltip>
+          )}
         </div>
       )}
     </div>
@@ -1373,6 +1420,27 @@ function FlexDialogHost({
   );
 }
 
+function FitFinsOverlayHost({
+  units,
+  onClose,
+}: {
+  units: LengthUnit;
+  onClose: () => void;
+}) {
+  const design = useFinState(finStore, (s) => s.design);
+  const name = design
+    ? (defaultStems(design, false, false, 'fin')[0] ?? POSITION_LABEL[design.position])
+    : 'Current fin';
+  return (
+    <FitFinsOverlay
+      activeFin={design}
+      activeFinName={name}
+      initialUnits={units}
+      onClose={onClose}
+    />
+  );
+}
+
 /** Opens File settings. */
 function SettingsButton({
   settings,
@@ -1444,6 +1512,7 @@ export function FinApp() {
   const [saving, setSaving] = useState<SaveRequest | null>(null);
   const [panelSetupOpen, setPanelSetupOpen] = useState(false);
   const [flexOpen, setFlexOpen] = useState(false);
+  const [fitFinsOpen, setFitFinsOpen] = useState(false);
   const save = useCallback(() => {
     if (finStore.getState().design) setSaving({ format: 'fin' });
   }, []);
@@ -1628,6 +1697,7 @@ export function FinApp() {
             units={units}
             laminateSchedule={coreSettings.schedule ?? null}
             onOpenLaminateInfo={() => setLaminateInfoOpen(true)}
+            onOpenFitFins={() => setFitFinsOpen(true)}
           />
         </ViewPane>
         <Status units={units} minThickness={settings.exportMin} />
@@ -1661,6 +1731,9 @@ export function FinApp() {
           onApplyCoreSettings={changeCoreSettings}
           onClose={() => setFlexOpen(false)}
         />
+      )}
+      {fitFinsOpen && (
+        <FitFinsOverlayHost units={units} onClose={() => setFitFinsOpen(false)} />
       )}
     </div>
   );
