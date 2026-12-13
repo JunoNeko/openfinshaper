@@ -94,6 +94,7 @@ const finSystemFromDesign = (d: FinDesign): FinSystem => {
       return 'fcs-ii';
     case 'futures-side':
     case 'futures-centre':
+    case 'futures-canard':
     case 'us-box':
     case 'gbox':
     case 'modii':
@@ -104,6 +105,7 @@ const finSystemFromDesign = (d: FinDesign): FinSystem => {
 
 const defaultSetupForDesign = (d: FinDesign): FinSetup => {
   if (d.base === 'us-box') return 'single';
+  if (d.base === 'futures-canard') return 'twinzer';
   if (d.position === 'centre') return 'single';
   if (d.position === 'quad-rear') return 'quad';
   return 'thruster';
@@ -122,7 +124,11 @@ export const prepopulateBoardWithFin = (
   let fins = b.fins;
   if (fins.setup === 'none') {
     if (!activeFin) return b;
-    fins = defaultBoardFins(defaultSetupForDesign(activeFin), finSystemFromDesign(activeFin));
+    const baseCfg = defaultBoardFins(defaultSetupForDesign(activeFin), finSystemFromDesign(activeFin));
+    fins =
+      activeFin.base === 'futures-canard'
+        ? withCanardBox(baseCfg, 'futures-canard')
+        : baseCfg;
   } else {
     // Ensure every slot without an explicit design gets a sensible library blade so
     // imported .brd / .s3dx boxes render with real 3D blades immediately.
@@ -163,7 +169,8 @@ export const prepopulateBoardWithFin = (
         ? groups.includes('rear')
           ? 'rear'
           : 'side'
-        : activeFin.base === 'fcs-single' && groups.includes('canard')
+        : (activeFin.base === 'fcs-single' || activeFin.base === 'futures-canard') &&
+            groups.includes('canard')
           ? 'canard'
           : groups.includes('side')
             ? 'side'

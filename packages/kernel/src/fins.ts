@@ -208,12 +208,11 @@ export const plugCantFor = (
 ): number => {
   if (group === 'canard') {
     if ((cfg.canardBox ?? 'fcs-single') === 'futures-canard') {
-      if (bladeCant >= MIN_FUTURES_CANARD_CANT) return 0;
       const target = Math.max(
         MIN_FUTURES_CANARD_CANT,
         cfg.plugCant?.canard ?? MIN_FUTURES_CANARD_CANT,
       );
-      return target - bladeCant;
+      return Math.max(0, target - bladeCant);
     }
     return cfg.plugCant?.canard ?? DEFAULT_CANARD_PLUG_CANT;
   }
@@ -397,10 +396,31 @@ export const FCS_SINGLE_PLUG = {
   slotDepth: 1.6,
 } as const;
 
-/** A canard's box in plan: one round plug (the Futures canard box isn't known yet). */
+/**
+ * The Futures twinzer / canard box (owner's measurements, 2026-12, cm): 101 mm long ×
+ * 23 mm wide × 14.16 mm deep with a thin top flange and a 63.30 × 7.08 × 12.73 mm slot
+ * offset 26.31 mm from the front and 11.54 mm from the back.
+ */
+export const FUTURES_CANARD_BOX = {
+  length: 10.1,
+  width: 2.3,
+  height: 1.416,
+  slotLength: 6.33,
+  slotWidth: 0.708,
+  slotDepth: 1.273,
+  slotFrontOffset: 2.631,
+  slotBackOffset: 1.154,
+  /** Box centre relative to the slot centre (+x toward nose, cm). */
+  centerOffsetFromSlot: (2.631 - 1.154) / 2,
+} as const;
+
+/** A canard's box in plan: one round FCS single plug, or a Futures twinzer box slot. */
 export const CANARD_BOX: Record<CanardBox, BoxGeometry> = {
   'fcs-single': { kind: 'shapes', footprints: [circle(0, FCS_SINGLE_PLUG.diameter)] },
-  'futures-canard': { kind: 'none' },
+  'futures-canard': {
+    kind: 'shapes',
+    footprints: [rect(0, FUTURES_CANARD_BOX.slotLength, FUTURES_CANARD_BOX.slotWidth)],
+  },
 };
 
 // --- real-world default placements -----------------------------------------

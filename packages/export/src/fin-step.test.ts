@@ -730,3 +730,16 @@ describe('exportFinStep: export minimum thickness', () => {
     expect(step).not.toBe(exportFinStep(d, { timestamp: FIXED }));
   });
 });
+
+describe('exportFinStep: Futures Twinzer canard tab', () => {
+  it('writes a valid 62.5 mm Futures Twinzer tab solid with 2 weight-saving holes', () => {
+    const d = placeOnBase(defaultFinDesign('side', 'left'), 'futures-canard');
+    const step = exportFinStep(d, { timestamp: FIXED });
+    const m = parse(step);
+    const solids = [...m.values()].filter((e) => e.name === 'MANIFOLD_SOLID_BREP');
+    expect(solids).toHaveLength(2);
+    const t = finTabOutline('futures-canard');
+    expect(t.length).toBeCloseTo(6.25, 12);
+    expect(t.parts[0]!.holes).toHaveLength(2);
+  });
+});

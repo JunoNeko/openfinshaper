@@ -23,11 +23,19 @@ import {
 
 /** Which tab the fin sits on. */
 export type FinBase =
-  'futures-side' | 'futures-centre' | 'fcs-single' | 'fcs-1' | 'us-box' | 'gbox' | 'modii';
+  | 'futures-side'
+  | 'futures-centre'
+  | 'futures-canard'
+  | 'fcs-single'
+  | 'fcs-1'
+  | 'us-box'
+  | 'gbox'
+  | 'modii';
 
 export const FIN_BASES: readonly FinBase[] = [
   'futures-side',
   'futures-centre',
+  'futures-canard',
   'fcs-single',
   'fcs-1',
   'us-box',
@@ -39,6 +47,7 @@ export const FIN_BASES: readonly FinBase[] = [
 export const FIN_BASE_LABEL: Record<FinBase, string> = {
   'futures-side': 'Futures 3/4"',
   'futures-centre': 'Futures 1/2"',
+  'futures-canard': 'Futures Twinzer',
   'fcs-single': 'FCS single',
   'fcs-1': 'FCS 1',
   'us-box': 'US box',
@@ -48,7 +57,13 @@ export const FIN_BASE_LABEL: Record<FinBase, string> = {
 
 /** The Futures tab a base is, or null for one that isn't Futures. */
 export const futuresKind = (base: FinBase): FuturesTabKind | null =>
-  base === 'futures-side' ? 'side' : base === 'futures-centre' ? 'centre' : null;
+  base === 'futures-side'
+    ? 'side'
+    : base === 'futures-centre'
+      ? 'centre'
+      : base === 'futures-canard'
+        ? 'canard'
+        : null;
 
 /**
  * The FCS single tab (cm): a plain block, held by a grub screw in the side of the plug,

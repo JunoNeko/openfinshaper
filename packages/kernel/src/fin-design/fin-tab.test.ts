@@ -48,6 +48,8 @@ describe('finTabOutline', () => {
   it('is the Futures tab for a Futures base', () => {
     expect(finTabOutline('futures-side').height).toBe(FUTURES_TABS.side.height);
     expect(finTabOutline('futures-centre').height).toBe(FUTURES_TABS.centre.height);
+    expect(finTabOutline('futures-canard').length).toBe(FUTURES_TABS.canard.length);
+    expect(finTabOutline('futures-canard').height).toBe(FUTURES_TABS.canard.height);
   });
 
   it('is a plain 20.5 × 13.5 × 6.35 mm block for the FCS single tab', () => {
@@ -62,7 +64,16 @@ describe('finTabOutline', () => {
   });
 
   it('names a Futures kind only for the Futures bases', () => {
-    expect(FIN_BASES.map(futuresKind)).toEqual(['side', 'centre', null, null, null, null, null]);
+    expect(FIN_BASES.map(futuresKind)).toEqual([
+      'side',
+      'centre',
+      'canard',
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 });
 
@@ -151,6 +162,26 @@ describe('the starting canard', () => {
     const m = finMesh(defaultCanard('right'));
     expect(closedAndOriented(m.blade)).toBe(true);
     expect(closedAndOriented(m.tab)).toBe(true);
+  });
+
+  it('places cleanly onto a 62.5 mm Futures Twinzer tab with 5° cant and watertight mesh', () => {
+    const scaled = {
+      ...defaultCanard('left'),
+      outline: defaultCanard('left').outline,
+    };
+    const d = placeOnBase(scaled, 'futures-canard');
+    expect(d.base).toBe('futures-canard');
+    expect(d.cant).toBe(5);
+    const m = finMesh(d);
+    expect(closedAndOriented(m.blade)).toBe(true);
+    expect(closedAndOriented(m.tab)).toBe(true);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < m.tab.positions.length; i += 3) {
+      lo = Math.min(lo, m.tab.positions[i]!);
+      hi = Math.max(hi, m.tab.positions[i]!);
+    }
+    expect(hi - lo).toBeCloseTo(FUTURES_TABS.canard.length, 5);
   });
 });
 

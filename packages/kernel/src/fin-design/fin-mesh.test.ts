@@ -11,7 +11,13 @@ import { smoothBlade } from './smooth-blade';
 import { splineFromKnots } from '../bezier-spline';
 import { knot } from '../knot';
 import { tabCentreY } from './fin-placement';
-import { FUTURES_TABS, FUTURES_TAB_HOLES, futuresTabOutline } from './futures-tab';
+import {
+  FUTURES_TABS,
+  FUTURES_TAB_HOLES,
+  futuresTabHoleCount,
+  futuresTabOutline,
+  type FuturesTabKind,
+} from './futures-tab';
 import { nacaSection } from './naca';
 import { raisedRearDesign } from '../test-support/fin-designs';
 import { polygonArea } from './triangulate';
@@ -20,15 +26,16 @@ import { polygonArea } from './triangulate';
  * A tab's profile area (cm²), by decomposition as in futures-tab.test.ts: the
  * rectangle less the rear slot, the rounded corner and the front notch.
  */
-const tabArea = (kind: 'side' | 'centre'): number => {
+const tabArea = (kind: FuturesTabKind): number => {
   const { spec, front } = futuresTabOutline(kind);
   const r = spec.slotDiameter / 2;
   const R = spec.rearBottomCornerRadius;
   const slot = 2 * r * spec.slotArcCentreFromEnd + (Math.PI * r * r) / 2;
   const corner = R * R - (Math.PI * R * R) / 4;
   const notch = polygonArea([front.T, front.U, front.A, front.D, front.B, vec2(spec.length, 0)]);
-  // Four weight-saving slots: a rectangle plus two half-discs each.
-  const { count, length, height } = FUTURES_TAB_HOLES;
+  // Weight-saving slots: a rectangle plus two half-discs each.
+  const { length, height } = FUTURES_TAB_HOLES;
+  const count = futuresTabHoleCount(kind);
   const holes = count * ((length - height) * height + (Math.PI * height * height) / 4);
   return spec.length * spec.height - slot - corner - notch - holes;
 };

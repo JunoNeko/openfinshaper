@@ -15,10 +15,10 @@
 import { DEG_TO_RAD } from '../constants';
 import { vec2, type Vec2 } from '../vec2';
 
-/** `centre` serves centre and quad-rear fins; `side` serves side / quad-front fins. */
-export type FuturesTabKind = 'side' | 'centre';
+/** `centre` serves centre and quad-rear fins; `side` serves side / quad-front fins; `canard` serves Futures twinzer canards. */
+export type FuturesTabKind = 'side' | 'centre' | 'canard';
 
-export const FUTURES_TAB_KINDS: readonly FuturesTabKind[] = ['side', 'centre'];
+export const FUTURES_TAB_KINDS: readonly FuturesTabKind[] = ['side', 'centre', 'canard'];
 
 /** The drawn dimensions of one tab (cm). See docs/specs/fins/futures-tabs.md. */
 export interface FuturesTabSpec {
@@ -70,6 +70,16 @@ export const FUTURES_TABS: Record<FuturesTabKind, FuturesTabSpec> = {
   },
   centre: {
     ...shared,
+    height: mm(12.7),
+    notchIncludedAngle: 100,
+    notchUpperMouthBelowTop: mm(4.5),
+    notchApexInset: mm(2.0),
+    notchApexHeight: mm(6.0),
+    bottomFrontInset: mm(0.7),
+  },
+  canard: {
+    ...shared,
+    length: mm(62.5),
     height: mm(12.7),
     notchIncludedAngle: 100,
     notchUpperMouthBelowTop: mm(4.5),
@@ -133,10 +143,15 @@ export const FUTURES_TAB_HOLES = {
 const holeCentreHeight = (kind: FuturesTabKind, spec: FuturesTabSpec): number =>
   kind === 'side' ? spec.height / 2 : spec.height - spec.slotCentreBelowTop;
 
+/** Number of weight-saving holes cut in each Futures tab kind. */
+export const futuresTabHoleCount = (kind: FuturesTabKind): number =>
+  kind === 'canard' ? 2 : FUTURES_TAB_HOLES.count;
+
 /** The holes as closed clockwise loops: top edge, round front end, bottom, round rear end. */
 export const futuresTabHoles = (kind: FuturesTabKind): TabSegment[][] => {
   const spec = FUTURES_TABS[kind];
-  const { count, length, height, gap, fromFront } = FUTURES_TAB_HOLES;
+  const { length, height, gap, fromFront } = FUTURES_TAB_HOLES;
+  const count = futuresTabHoleCount(kind);
   const r = height / 2;
   const half = length / 2 - r; // half the straight part
   const cy = holeCentreHeight(kind, spec);

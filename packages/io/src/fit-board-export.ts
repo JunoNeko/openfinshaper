@@ -101,9 +101,9 @@ const s3dBoxDimsFor = (
         style: 0,
         style2: 42,
         length: 10.1,
-        width: 2.28,
-        height: 1.42,
-        cornerRadius: 1.14,
+        width: 2.3,
+        height: 1.416,
+        cornerRadius: 1.15,
       };
     }
     return {

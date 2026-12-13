@@ -31,7 +31,7 @@
 import { getWidthAtPos, type BezierBoard } from './board';
 import { boardChannels } from './channel-layout';
 import { channelDepthAt } from './channels';
-import { FCS_SINGLE_PLUG, finGroups, resolveFins } from './fins';
+import { FCS_SINGLE_PLUG, FUTURES_CANARD_BOX, finGroups, resolveFins } from './fins';
 import { bottomZAt, deckZAt } from './surface';
 import { vec2, type Vec2 } from './vec2';
 
@@ -132,28 +132,45 @@ const FCS_SINGLE = Array.from({ length: 48 }, (_, i) => {
   return vec2(r * Math.cos(a), r * Math.sin(a));
 });
 
-/**
- * The Futures twinzer / canard box outer outline (cm), from Shape3D's `Twinzers`
- * box specification (`Style2=42`: 101.0 mm long × 22.8 mm wide, semicircular ends
- * R = 11.4 mm, 14.2 mm deep).
- */
-const FUTURES_CANARD: readonly Vec2[] = (() => {
-  const halfStraight = (10.1 - 2.28) / 2; // 3.91 cm
-  const r = 1.14; // 11.4 mm
-  const arcSteps = 20;
+/** Build a closed stadium (capsule) outline in cm, centred at `xOffset` along the base. */
+const stadiumOutline = (length: number, width: number, xOffset = 0, arcSteps = 20): readonly Vec2[] => {
+  const r = width / 2;
+  const halfStraight = Math.max(0, (length - width) / 2);
   const out: Vec2[] = [];
   // Front semicircle (-PI/2 to +PI/2)
   for (let i = 0; i <= arcSteps; i++) {
     const a = -Math.PI / 2 + (i / arcSteps) * Math.PI;
-    out.push(vec2(halfStraight + r * Math.cos(a), r * Math.sin(a)));
+    out.push(vec2(xOffset + halfStraight + r * Math.cos(a), r * Math.sin(a)));
   }
   // Rear semicircle (+PI/2 to 3*PI/2)
   for (let i = 0; i <= arcSteps; i++) {
     const a = Math.PI / 2 + (i / arcSteps) * Math.PI;
-    out.push(vec2(-halfStraight + r * Math.cos(a), r * Math.sin(a)));
+    out.push(vec2(xOffset - halfStraight + r * Math.cos(a), r * Math.sin(a)));
   }
   return out;
-})();
+};
+
+/**
+ * The Futures twinzer / canard box outer flange outline (cm), from owner's physical
+ * measurements (`FUTURES_CANARD_BOX`: 101.0 × 23.0 mm, R = 11.5 mm ends, shifted
+ * +7.385 mm forward of the slot centre due to the 26.31 mm front vs 11.54 mm back boss).
+ */
+const FUTURES_CANARD_FLANGE = stadiumOutline(
+  FUTURES_CANARD_BOX.length,
+  FUTURES_CANARD_BOX.width,
+  FUTURES_CANARD_BOX.centerOffsetFromSlot,
+);
+
+/**
+ * The Futures twinzer / canard box lower body outline (cm): 12.5 mm wide (matching
+ * standard Futures box body walls around the 7.08 mm slot), inset uniformly by the
+ * 5.25 mm flange lip all round (90.5 × 12.5 mm), shifted +7.385 mm forward of the slot.
+ */
+const FUTURES_CANARD_BODY = stadiumOutline(
+  FUTURES_CANARD_BOX.length - (FUTURES_CANARD_BOX.width - 1.25),
+  1.25,
+  FUTURES_CANARD_BOX.centerOffsetFromSlot,
+);
 
 /** How deep each cavity is cut (cm, below the bottom), and extra room all round. */
 export interface CavitySettings {
@@ -167,7 +184,7 @@ export interface CavitySettings {
   readonly fcs2Depth: number;
   /** An FCS single plug (a twinzer's canards): the plug's height, 20 mm. */
   readonly fcsSingleDepth: number;
-  /** A Futures twinzer / canard box: 14.2 mm deep (Shape3D Style2=42). */
+  /** A Futures twinzer / canard box body: 14.16 mm deep (owner measurements). */
   readonly futuresCanardDepth: number;
   /** Extra room all round every outline (cm), past the jigs' own. */
   readonly clearance: number;
@@ -179,7 +196,7 @@ export const DEFAULT_CAVITY_SETTINGS: CavitySettings = {
   futuresCentreDepth: 1.27 + 0.08,
   fcs2Depth: 1.85,
   fcsSingleDepth: FCS_SINGLE_PLUG.height,
-  futuresCanardDepth: 1.42,
+  futuresCanardDepth: FUTURES_CANARD_BOX.height,
   clearance: 0,
 };
 
@@ -274,7 +291,10 @@ export const finCavities = (
       return [{ fin: i, kind: 'FCS single', origin, along, axis, steps }];
     }
     if (system === 'futures-canard') {
-      const steps = [{ outline: FUTURES_CANARD, depth: s.futuresCanardDepth, grow: s.clearance }];
+      const steps = [
+        { outline: FUTURES_CANARD_FLANGE, depth: s.futuresFlangeDepth, grow: s.clearance },
+        { outline: FUTURES_CANARD_BODY, depth: s.futuresCanardDepth, grow: s.clearance },
+      ];
       return [{ fin: i, kind: 'Futures twinzer', origin, along, axis, steps }];
     }
     // A Futures box: an X box for a centre, or a rear with a fin ahead of it on its

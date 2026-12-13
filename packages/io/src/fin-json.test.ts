@@ -237,6 +237,15 @@ describe('.fin.json versions', () => {
     expect(back.outline.knots[0]!.end.x).toBeCloseTo(d.outline.knots[0]!.end.x, 12);
   });
 
+  it('writes a Futures Twinzer canard fin with its base and cant, and reads it back', () => {
+    const d = placeOnBase(defaultFinDesign('side', 'left'), 'futures-canard');
+    expect(JSON.parse(writeFinJson(d)).base).toBe('futures-canard');
+    const back = readFinJson(writeFinJson(d)).design;
+    expect(back.base).toBe('futures-canard');
+    expect(back.cant).toBe(d.cant);
+    expect(back.outline.knots[0]!.end.x).toBeCloseTo(d.outline.knots[0]!.end.x, 12);
+  });
+
   it('writes an FCS 1 fin with its base, and reads it back', () => {
     const d = placeOnBase(defaultFinDesign('side', 'left'), 'fcs-1');
     const doc = JSON.parse(writeFinJson(d));

@@ -48,6 +48,7 @@ function FeedbackNotice() {
 export default function DocsFinDesigner() {
   const side = FUTURES_TABS.side;
   const centre = FUTURES_TABS.centre;
+  const canard = FUTURES_TABS.canard;
   return (
     <DocsPage
       siblings={false}
@@ -333,6 +334,10 @@ export default function DocsFinDesigner() {
           </Term>
           <Term name={FIN_BASE_LABEL['futures-centre']}>
             The shallower {mm(centre.height)} deep Futures tab used for centre and quad-rear fins.
+          </Term>
+          <Term name={FIN_BASE_LABEL['futures-canard']}>
+            The compact {mm(canard.length)} × {mm(canard.height)} × {mm(canard.thickness)} Futures
+            Twinzer canard tab with cant built into the blade and two rounded weight-saving holes.
           </Term>
           <Term name={FIN_BASE_LABEL['fcs-single']}>
             A simple {mm(FCS_SINGLE_TAB.length)} × {mm(FCS_SINGLE_TAB.height)} ×{' '}

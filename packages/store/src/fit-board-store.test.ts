@@ -108,8 +108,9 @@ describe('createFitBoardStore', () => {
     const loaded = store.getState().board!;
     expect(loaded.fins.canardBox).toBe('futures-canard');
     const resolved = resolveFins(loaded);
+    expect(resolved[0]!.design?.base).toBe('futures-canard');
+    expect(resolved[0]!.design?.cant).toBe(5);
     expect(resolved[0]!.cant).toBe(5);
-    expect(resolved[0]!.plugCant).toBe(5);
     expect(resolved[1]!.cant).toBe(5);
 
     // Switching to 9° updates both canards cleanly

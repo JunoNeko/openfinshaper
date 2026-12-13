@@ -33,7 +33,9 @@ import { finMinThickness, type FinDesign, type FinHand } from './fin-design/fin-
 import { placeOnBase } from './fin-design/fin-placement';
 import { validateFinDesign } from './fin-design/fin-rules';
 import type { FinBase } from './fin-design/fin-tab';
+import { FUTURES_TABS } from './fin-design/futures-tab';
 import {
+  MIN_FUTURES_CANARD_CANT,
   defaultFinConfig,
   finGroups,
   mirrorFinIndex,
@@ -110,8 +112,13 @@ export const finSetsFor = (setup: FinSetup): FinSet[] =>
 export const finRoles = (setup: FinSetup): FinRole[] => finGroups(setup);
 
 /** The tab a role's fin takes in a fin system. */
-export const baseFor = (system: FinSystem, role: FinRole, usBox = false): FinBase => {
-  if (role === 'canard') return 'fcs-single';
+export const baseFor = (
+  system: FinSystem,
+  role: FinRole,
+  usBox = false,
+  canardBox: CanardBox = 'fcs-single',
+): FinBase => {
+  if (role === 'canard') return canardBox === 'futures-canard' ? 'futures-canard' : 'fcs-single';
   if (usBox) return 'us-box';
   if (system === 'fcs-ii' || system === 'fcs-x2') return 'fcs-1';
   return role === 'side' ? 'futures-side' : 'futures-centre';
@@ -154,23 +161,37 @@ export const makeLibraryFin = (
   side: -1 | 0 | 1,
   system: FinSystem,
   role: FinRole,
+  canardBox: CanardBox = 'fcs-single',
 ): FinDesign | null => {
   const lib = libraryFin(id);
   if (!lib) return null;
   const hand: FinHand = side > 0 ? 'right' : 'left';
   const raw = lib.make(hand);
-  const base = baseFor(system, role, lib.usBox);
+  const base = baseFor(system, role, lib.usBox, canardBox);
+  const rawKnots = raw.outline.knots;
+  const rawBase = Math.abs(rawKnots[0]!.end.x - rawKnots[rawKnots.length - 1]!.end.x);
+  // Fit the longer FCS-plug canard outline cleanly onto the 62.5 mm Futures Twinzer tab.
+  const baseFit =
+    base === 'futures-canard' && rawBase > FUTURES_TABS.canard.length
+      ? FUTURES_TABS.canard.length / rawBase
+      : 1;
+  const cant =
+    base === 'futures-canard' && raw.cant < MIN_FUTURES_CANARD_CANT
+      ? MIN_FUTURES_CANARD_CANT
+      : raw.cant;
   // The base grows less than the depth; less still if it would overhang its tab. And
   // where a size still breaks a rule (a small keel's raised rear too low to clear the
   // board as a Futures fin rocks in), it steps back toward M until it doesn't.
   for (const reach of [1, 0.75, 0.5, 0.25, 0]) {
     const depth = lib.scaleM * (1 + reach * (SIZE_SCALE[size] - 1));
     for (const share of [BASE_SHARE, 0.6, 0.4, 0.2, 0]) {
-      const d = placeOnBase(scaleFin(raw, depth, 1 + share * (depth - 1)), base);
+      const placed = placeOnBase(scaleFin(raw, depth, baseFit * (1 + share * (depth - 1))), base);
+      const d = base === 'futures-canard' ? { ...placed, cant } : placed;
       if (validateFinDesign(d).length === 0) return d;
     }
   }
-  return placeOnBase(scaleFin(raw, lib.scaleM, 1), base);
+  const fallback = placeOnBase(scaleFin(raw, lib.scaleM, baseFit), base);
+  return base === 'futures-canard' ? { ...fallback, cant } : fallback;
 };
 
 // --- a board's fins from the library -----------------------------------------
@@ -187,7 +208,7 @@ export const usualFin = (role: FinRole): string =>
 const fromLibrary = (cfg: FinConfig, i: number, id: string, size: FinSize): FinSpec => {
   const spec = cfg.fins[i]!;
   const role = finGroups(cfg.setup)[i] ?? 'side';
-  const d = makeLibraryFin(id, size, spec.side, cfg.system, role);
+  const d = makeLibraryFin(id, size, spec.side, cfg.system, role, cfg.canardBox);
   return d ? withFinDesign(spec, d, plugCantFor(cfg, role, d.cant), { fin: id, size }) : spec;
 };
 
@@ -233,7 +254,10 @@ export const withOwnFin = (cfg: FinConfig, i: number, d: FinDesign, name?: strin
       if (!which.includes(j)) return f;
       const role = roles[j] ?? 'side';
       const hand: FinHand | null = d.hand === null ? null : f.side > 0 ? 'right' : 'left';
-      const placed = placeOnBase({ ...d, hand }, baseFor(cfg.system, role, d.base === 'us-box'));
+      const placed = placeOnBase(
+        { ...d, hand },
+        baseFor(cfg.system, role, d.base === 'us-box', cfg.canardBox),
+      );
       const spec = withFinDesign(f, placed, plugCantFor(cfg, role, placed.cant));
       return name ? { ...spec, name } : spec;
     }),
@@ -253,7 +277,10 @@ export const withFinSystem = (cfg: FinConfig, system: FinSystem): FinConfig => {
       if (!f.design) return f;
       if (f.library) return fromLibrary(next, i, f.library.fin, f.library.size);
       const role = roles[i] ?? 'side';
-      const d = placeOnBase(f.design, baseFor(system, role, f.design.base === 'us-box'));
+      const d = placeOnBase(
+        f.design,
+        baseFor(system, role, f.design.base === 'us-box', next.canardBox),
+      );
       const spec = withFinDesign(f, d, plugCantFor(next, role, d.cant));
       return f.name ? { ...spec, name: f.name } : spec;
     }),

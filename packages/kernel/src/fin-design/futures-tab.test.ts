@@ -9,7 +9,6 @@ import {
   FUTURES_TABS,
   FUTURES_TAB_KINDS,
   futuresTabOutline,
-  type FuturesTabKind,
   type TabSegment,
 } from './futures-tab';
 
@@ -28,12 +27,15 @@ interface FixtureTab {
     lowerFlankDeg: number;
   };
 }
+type FixtureTabKind = 'side' | 'centre';
+const FIXTURE_TAB_KINDS: readonly FixtureTabKind[] = ['side', 'centre'];
+
 interface Fixture {
   units: 'mm';
   thickness: number;
   frontFaceAngleDeg: number;
   tolerance: number;
-  tabs: Record<FuturesTabKind, FixtureTab>;
+  tabs: Record<FixtureTabKind, FixtureTab>;
 }
 
 const fixture = JSON.parse(
@@ -78,7 +80,7 @@ const shoelace = (pts: readonly Pt[]): number =>
     return sum + (x * ny - nx * y) / 2;
   }, 0);
 
-describe.each(FUTURES_TAB_KINDS)('futuresTabOutline(%s)', (kind) => {
+describe.each(FIXTURE_TAB_KINDS)('futuresTabOutline(%s)', (kind) => {
   const tab = fixture.tabs[kind];
   const outline = futuresTabOutline(kind);
   const { spec, segments, front } = outline;
@@ -213,5 +215,29 @@ describe('weight-saving holes', () => {
       for (const s of h) a += s.from.x * s.to.y - s.to.x * s.from.y;
       expect(a).toBeLessThan(0);
     }
+  });
+
+  it('builds the 62.5 × 12.7 × 6.85 mm Futures Twinzer canard tab with 2 weight-saving holes', () => {
+    const outline = futuresTabOutline('canard');
+    const { spec, segments, front, holes } = outline;
+    expect(FUTURES_TAB_KINDS).toContain('canard');
+    expectNear(spec.length, 62.5);
+    expectNear(spec.height, 12.7);
+    expectNear(spec.thickness, 6.85);
+    expect(front.T.x).toBeCloseTo(6.25, 12);
+    expect(front.T.y).toBeCloseTo(1.27, 12);
+    // Closed loop, positive counter-clockwise area
+    for (let i = 0; i < segments.length; i++) {
+      const a = segments[i]!;
+      const b = segments[(i + 1) % segments.length]!;
+      expect(Math.hypot(a.to.x - b.from.x, a.to.y - b.from.y)).toBeLessThan(1e-12);
+    }
+    expect(signedArea(segments)).toBeGreaterThan(0);
+    // Two 16 × 8 mm holes, 6.5 mm apart, clear of rear U-slot (5.5 mm from rear)
+    expect(holes).toHaveLength(2);
+    const spans = holes.map(span).sort((a, b) => b.x1 - a.x1);
+    expect(spec.length - spans[0]!.x1).toBeCloseTo(1.3, 12);
+    expect(spans[0]!.x0 - spans[1]!.x1).toBeCloseTo(0.65, 12);
+    expect(spans[1]!.x0).toBeGreaterThan(spec.slotArcCentreFromEnd + spec.slotDiameter / 2);
   });
 });

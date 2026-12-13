@@ -102,13 +102,21 @@ describe('board importers with embedded fins, channels, and swallow tails', () =
     expect(tailRing).not.toBeNull();
     const tailHalfW = Math.max(...tailRing!.map((v) => Math.abs(v.y)));
     expect(tailHalfW).toBeGreaterThan(3.5);
-    // Futures twinzer canard box auto-detected from Style2=42 (101 × 22.8 × 14.2 mm)
+    // Futures twinzer canard box auto-detected from Style2=42 (2-step: 101×23 mm flange + 14.16 mm body)
     expect(board.fins.setup).toBe('twinzer');
     expect(board.fins.canardBox).toBe('futures-canard');
     const cavities = finCavities(board);
     const canardCavs = cavities.filter((c) => c.kind === 'Futures twinzer');
     expect(canardCavs).toHaveLength(2);
-    expect(canardCavs[0]!.steps[0]!.depth).toBeCloseTo(1.42, 2);
+    expect(canardCavs[0]!.steps).toHaveLength(2);
+    expect(canardCavs[0]!.steps[0]!.depth).toBeCloseTo(0.24, 2);
+    expect(canardCavs[0]!.steps[1]!.depth).toBeCloseTo(1.416, 3);
+    // Flange is offset +7.385 mm forward of the slot centre (26.31 mm front vs 11.54 mm back boss)
+    const flangeXs = canardCavs[0]!.steps[0]!.outline.map((p) => p.x);
+    const flangeYs = canardCavs[0]!.steps[0]!.outline.map((p) => p.y);
+    expect(Math.max(...flangeXs) - Math.min(...flangeXs)).toBeCloseTo(10.1, 2);
+    expect(Math.max(...flangeYs) - Math.min(...flangeYs)).toBeCloseTo(2.3, 2);
+    expect((Math.max(...flangeXs) + Math.min(...flangeXs)) / 2).toBeCloseTo(0.7385, 3);
     // Futures twinzer canards always have at least 5° cant
     const resolved = resolveFins(board);
     expect(resolved[0]!.cant).toBeGreaterThanOrEqual(5);

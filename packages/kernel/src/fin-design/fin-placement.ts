@@ -184,5 +184,10 @@ export const placeOnBase = (d: FinDesign, base: FinBase): FinDesign => {
     dx = Math.min(tab.length - le, -te);
   }
   const moved = dx === 0 ? d : shiftOutline(d, dx);
-  return { ...moved, base, cant: fcs ? 0 : d.cant };
+  const cant = fcs
+    ? 0
+    : base === 'futures-canard' && d.position !== 'centre' && d.cant === 0
+      ? 5
+      : d.cant;
+  return { ...moved, base, cant };
 };
