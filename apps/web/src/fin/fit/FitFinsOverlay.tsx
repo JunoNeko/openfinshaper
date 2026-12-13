@@ -12,7 +12,17 @@
  * - 3D view includes the analytical Slice tool (X cross-section or Y longitudinal cut
  *   with live thickness, channel depth, and remaining foam readouts).
  */
-import type { ImportWarning } from '@openshaper/io';
+import {
+  buildFinPlacementDiagramSvg,
+  buildFinTailTemplate1to1Svg,
+  type DiagramUnitKey,
+} from '@openshaper/export';
+import {
+  exportFileName,
+  exportFitBoard,
+  type FitExportFormat,
+  type ImportWarning,
+} from '@openshaper/io';
 import {
   boardChannels,
   bottomZAt,
@@ -27,7 +37,7 @@ import {
   type FinDesign,
 } from '@openshaper/kernel';
 import { createFitBoardStore, type FitBoardState } from '@openshaper/store';
-import { Button } from '@openshaper/ui';
+import { Button, Menu, MenuBar, type MenuItem } from '@openshaper/ui';
 import { Copy, FolderOpen, Redo2, Scissors, Undo2, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
@@ -68,6 +78,53 @@ export const resetFitFinsStoreForTests = (): void => {
   sharedFitStore = null;
 };
 
+const downloadTextFile = (fileName: string, text: string, mimeType: string): void => {
+  const blob = new Blob([text], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const diagramUnitFromLengthUnit = (key: LengthUnit['key']): DiagramUnitKey =>
+  key === 'mm' || key === 'cm' || key === 'in' || key === 'ftin' ? key : 'mm';
+
+/** Open a clean print-formatted window containing the A4 landscape diagram for Print / Save PDF. */
+const printSvgDiagram = (title: string, svg: string): boolean => {
+  const win = window.open('', '_blank', 'noopener,noreferrer');
+  if (!win) return false;
+  const safeTitle = title.replace(/[<>&"]/g, '');
+  win.document.open();
+  win.document.write(
+    `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${safeTitle} — Fin Position Diagram</title>
+  <style>
+    @page { size: A4 landscape; margin: 6mm; }
+    html, body { margin: 0; padding: 0; background: #fff; }
+    body { display: grid; place-items: center; min-height: 100vh; }
+    svg { width: 100%; height: auto; max-height: 100vh; display: block; }
+    @media print {
+      body { display: block; min-height: 0; }
+      svg { width: 100%; height: auto; page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>${svg}</body>
+</html>`,
+  );
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 150);
+  return true;
+};
+
 export function FitFinsOverlay({
   activeFin,
   activeFinName,
@@ -85,6 +142,7 @@ export function FitFinsOverlay({
   const [units, setUnits] = useState<LengthUnit>(initialUnits);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<readonly ImportWarning[]>([]);
   const [dragOver, setDragOver] = useState(false);
 
@@ -173,6 +231,102 @@ export function FitFinsOverlay({
     return { thickness, chDepth, boxSkinLeft };
   }, [board, sliceOn, slicePosCm, selectedFin]);
 
+  const handleExportBoard = (targetFormat: FitExportFormat) => {
+    if (!board) return;
+    try {
+      setError(null);
+      const sourceName = source?.fileName ?? 'board';
+      const rawText = source?.format === targetFormat ? source.rawText : undefined;
+      const res = exportFitBoard(board, targetFormat, sourceName, rawText);
+      downloadTextFile(res.fileName, res.text, res.mimeType);
+      setExportNotice(
+        res.notes.length > 0
+          ? `Saved ${res.fileName} — ${res.notes[0]}`
+          : `Saved ${res.fileName}`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not export board file.');
+    }
+  };
+
+  const handleExportDiagramSvg = () => {
+    if (!board) return;
+    const sourceName = source?.fileName ?? 'board';
+    const svg = buildFinPlacementDiagramSvg(board, {
+      boardName: source?.model || sourceName,
+      unit: diagramUnitFromLengthUnit(units.key),
+    });
+    const outName = exportFileName(sourceName, '-fin-diagram.svg');
+    downloadTextFile(outName, svg, 'image/svg+xml');
+    setExportNotice(`Saved ${outName}`);
+  };
+
+  const handlePrintDiagramPdf = () => {
+    if (!board) return;
+    const sourceName = source?.fileName ?? 'board';
+    const svg = buildFinPlacementDiagramSvg(board, {
+      boardName: source?.model || sourceName,
+      unit: diagramUnitFromLengthUnit(units.key),
+    });
+    const ok = printSvgDiagram(source?.model || sourceName, svg);
+    if (!ok) {
+      setError('Popup blocked — allow popups to print/save PDF, or use "Fin position diagram (SVG)".');
+    }
+  };
+
+  const handleExportTemplate1to1Svg = () => {
+    if (!board) return;
+    const sourceName = source?.fileName ?? 'board';
+    const svg = buildFinTailTemplate1to1Svg(board, {
+      boardName: source?.model || sourceName,
+      unit: diagramUnitFromLengthUnit(units.key),
+    });
+    const outName = exportFileName(sourceName, '-fin-template-1to1.svg');
+    downloadTextFile(outName, svg, 'image/svg+xml');
+    setExportNotice(`Saved ${outName} (1:1 physical mm scale — check 100 mm bar after printing)`);
+  };
+
+  const originalExportFormat: FitExportFormat =
+    source && source.format !== 'sample' ? source.format : 'board';
+
+  const exportItems: MenuItem[] = [
+    {
+      kind: 'action',
+      label: `Save updated .${originalExportFormat}`,
+      title: `Save board with updated fin positions in original .${originalExportFormat} format`,
+      onSelect: () => handleExportBoard(originalExportFormat),
+    },
+    ...(originalExportFormat !== 'board'
+      ? ([
+          {
+            kind: 'action',
+            label: 'Save as OpenShaper (.board)',
+            title: 'Save board with all fin designs and box settings as OpenShaper .board',
+            onSelect: () => handleExportBoard('board'),
+          },
+        ] as MenuItem[])
+      : []),
+    { kind: 'separator' },
+    {
+      kind: 'action',
+      label: 'Fin position diagram (SVG)',
+      title: 'A4 workshop spec sheet with rail-referenced & stringer-referenced callouts',
+      onSelect: handleExportDiagramSvg,
+    },
+    {
+      kind: 'action',
+      label: 'Print / Save PDF diagram',
+      title: 'Open A4 landscape print view to print or Save as PDF',
+      onSelect: handlePrintDiagramPdf,
+    },
+    {
+      kind: 'action',
+      label: '1:1 tail template (SVG)',
+      title: 'True 1:1 physical millimetre template with 100 mm / 4" scale check bar',
+      onSelect: handleExportTemplate1to1Svg,
+    },
+  ];
+
   const copySpecs = () => {
     if (!specsHeadline) return;
     void navigator.clipboard?.writeText(`${specsHeadline} · ${volumeText}`);
@@ -242,6 +396,14 @@ export function FitFinsOverlay({
               <FolderOpen className="h-3.5 w-3.5" />
               Open board
             </Button>
+            <MenuBar>
+              <Menu
+                label="Export ▾"
+                items={exportItems}
+                triggerClassName="h-8 rounded-md bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                panelClassName="min-w-60"
+              />
+            </MenuBar>
             {source && (
               <span
                 className="ml-1 max-w-[14rem] truncate text-xs text-muted-foreground"
@@ -304,6 +466,21 @@ export function FitFinsOverlay({
           >
             <span>{error}</span>
             <button type="button" onClick={() => setError(null)} className="ml-2 underline">
+              Dismiss
+            </button>
+          </div>
+        )}
+        {exportNotice && (
+          <div
+            role="status"
+            className="flex items-center justify-between border-b border-primary/30 bg-primary/10 px-3 py-1 text-[11px] text-foreground"
+          >
+            <span>{exportNotice}</span>
+            <button
+              type="button"
+              onClick={() => setExportNotice(null)}
+              className="ml-2 text-muted-foreground underline hover:text-foreground"
+            >
               Dismiss
             </button>
           </div>

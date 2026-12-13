@@ -1093,11 +1093,13 @@ const extractS3dFinConfig = (boardXml: string, builtBoard: BezierBoard): FinConf
       if (f.side !== 0) {
         const box = idx < 2 ? firstPair : secondPair;
         if (box) {
+          const isFuturesCanard = usesFuturesCanard && idx < 2;
           return {
             ...f,
             trailingFromTail: Math.max(0, box.refX),
             insetFromRail: insetFor(box),
             toe: toeFor(box),
+            ...(isFuturesCanard ? { cant: Math.max(5, f.cant) } : {}),
           };
         }
       }

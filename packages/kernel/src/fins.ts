@@ -191,14 +191,30 @@ export type PlugCantGroup = 'front' | 'rear' | 'canard';
 /** A twinzer's canard plugs' cant when none is set (deg). */
 export const DEFAULT_CANARD_PLUG_CANT: PlugCant = 9;
 
+/** Minimum cant for a twinzer canard seated in a Futures twinzer box (deg). */
+export const MIN_FUTURES_CANARD_CANT: PlugCant = 5;
+
 /**
- * An FCS plug's cant for a fin of `group`: sides and rears as set, a centre upright. A
- * twinzer's canards stand in their own FCS single plugs, 9° unless set, whatever the
- * twins' system (none in a Futures canard box, not known yet).
+ * Extra cant supplied for a fin of `group`: FCS sides and rears as set, a centre upright.
+ * A twinzer's canards stand in FCS single plugs (9° unless set) or a Futures twinzer box
+ * (at least 5° cant; if the blade itself carries >= 5°, nothing extra is added, otherwise
+ * the cant is topped up to `cfg.plugCant?.canard ?? 5` so FCS-plug library blades still
+ * sit with >= 5° cant).
  */
-export const plugCantFor = (cfg: FinConfig, group: FinGroup | undefined): number => {
+export const plugCantFor = (
+  cfg: FinConfig,
+  group: FinGroup | undefined,
+  bladeCant = 0,
+): number => {
   if (group === 'canard') {
-    if ((cfg.canardBox ?? 'fcs-single') !== 'fcs-single') return 0;
+    if ((cfg.canardBox ?? 'fcs-single') === 'futures-canard') {
+      if (bladeCant >= MIN_FUTURES_CANARD_CANT) return 0;
+      const target = Math.max(
+        MIN_FUTURES_CANARD_CANT,
+        cfg.plugCant?.canard ?? MIN_FUTURES_CANARD_CANT,
+      );
+      return target - bladeCant;
+    }
     return cfg.plugCant?.canard ?? DEFAULT_CANARD_PLUG_CANT;
   }
   if (cfg.system !== 'fcs-ii' && cfg.system !== 'fcs-x2') return 0;
@@ -573,15 +589,25 @@ export function resolveFins(b: BezierBoard, cfg: FinConfig = b.fins): ResolvedFi
   const box = SYSTEM_BOX[cfg.system];
   const canard = CANARD_BOX[cfg.canardBox ?? 'fcs-single'];
   const groups = finGroups(cfg.setup);
-  return cfg.fins.map((spec, i) =>
-    resolveOne(
+  return cfg.fins.map((spec, i) => {
+    const group = groups[i];
+    const resolved = resolveOne(
       b,
       spec,
-      groups[i] === 'canard' ? canard : box,
+      group === 'canard' ? canard : box,
       length,
-      spec.design ? plugCantFor(cfg, groups[i]) : 0,
-    ),
-  );
+      spec.design ? plugCantFor(cfg, group, spec.design.cant) : 0,
+    );
+    if (
+      !spec.design &&
+      group === 'canard' &&
+      cfg.canardBox === 'futures-canard' &&
+      resolved.cant < MIN_FUTURES_CANARD_CANT
+    ) {
+      return { ...resolved, cant: MIN_FUTURES_CANARD_CANT };
+    }
+    return resolved;
+  });
 }
 
 /** A design's blade silhouette in the {@link ResolvedFin.template} frame. */

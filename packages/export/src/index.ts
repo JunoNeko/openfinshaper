@@ -3,4 +3,13 @@
 export { exportFinStep, type FinStepOptions } from './fin-step';
 export { exportFinPanelStep, type FinPanelStepOptions } from './fin-panel-step';
 export { exportFinStl, type FinStlOptions } from './fin-stl';
+export {
+  buildFinPlacementDiagramSvg,
+  buildFinTailTemplate1to1Svg,
+  computeFinMarkings,
+  formatDiagramLength,
+  type DiagramUnitKey,
+  type FinDiagramOptions,
+  type FinMarkingRow,
+} from './fin-placement-diagram';
 export type { SheetUnit } from './construction/units';

@@ -149,6 +149,14 @@ describe('FitFinsOverlay', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Redo fin edit' }));
     expect(setupSelect.value).toBe('thruster');
+
+    // Open Export menu and verify both original-format (.s3dx) re-export and diagram actions exist
+    fireEvent.click(screen.getByRole('menuitem', { name: /Export/i }));
+    expect(screen.getByRole('menuitem', { name: 'Save updated .s3dx' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Save as OpenShaper (.board)' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Fin position diagram (SVG)' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Print / Save PDF diagram' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: '1:1 tail template (SVG)' })).toBeTruthy();
   });
 
   it('launches from the 3D view Fin Fit trigger button in FinApp and closes back cleanly', async () => {

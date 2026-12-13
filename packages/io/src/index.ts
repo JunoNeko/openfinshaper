@@ -25,6 +25,15 @@ export {
   type FinJson,
 } from './fin-json';
 export {
+  exportFitBoard,
+  exportFileName,
+  patchBoardJsonFins,
+  patchBrdFins,
+  patchS3dFins,
+  type FitBoardExportResult,
+  type FitExportFormat,
+} from './fit-board-export';
+export {
   writeFinPanelJson,
   readFinPanelJson,
   FinPanelJsonError,

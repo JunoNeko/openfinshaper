@@ -15,6 +15,7 @@ import {
   FIN_SETUP_LABELS,
   FIN_SYSTEMS,
   FIN_SYSTEM_LABELS,
+  MIN_FUTURES_CANARD_CANT,
   canardBoxAvailable,
   cavityProblems,
   finCavities,
@@ -146,13 +147,15 @@ function PlugCants({ store }: { store: StoreApi<FitBoardState> }) {
   if (!cfg) return null;
   const groups = finGroups(cfg.setup);
   const fcs = cfg.system === 'fcs-ii' || cfg.system === 'fcs-x2';
-  const canards = groups.includes('canard') && (cfg.canardBox ?? 'fcs-single') === 'fcs-single';
-  if (!fcs && !canards) return null;
+  const hasCanards = groups.includes('canard');
+  const futuresCanards = (cfg.canardBox ?? 'fcs-single') === 'futures-canard';
+  if (!fcs && !hasCanards) return null;
+  const defaultCanardCant = futuresCanards ? MIN_FUTURES_CANARD_CANT : DEFAULT_CANARD_PLUG_CANT;
   const row = (which: PlugCantGroup, label: string) => (
     <label className="flex items-center gap-2 text-xs">
       <span className="flex-1 text-muted-foreground">{label}</span>
       <SelectBox
-        value={String(cfg.plugCant?.[which] ?? (which === 'canard' ? DEFAULT_CANARD_PLUG_CANT : 5))}
+        value={String(cfg.plugCant?.[which] ?? (which === 'canard' ? defaultCanardCant : 5))}
         onChange={(v) => store.getState().setPlugCant(which, Number(v) as PlugCant)}
         options={PLUG_CANTS}
         title={label}
@@ -161,7 +164,7 @@ function PlugCants({ store }: { store: StoreApi<FitBoardState> }) {
   );
   return (
     <div className="space-y-1">
-      {canards && row('canard', 'Canard plugs')}
+      {hasCanards && row('canard', futuresCanards ? 'Canard cant' : 'Canard plugs')}
       {fcs &&
         groups.includes('side') &&
         row(

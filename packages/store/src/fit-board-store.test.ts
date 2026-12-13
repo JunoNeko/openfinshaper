@@ -2,9 +2,11 @@
 import {
   board,
   crossSection,
+  defaultFinConfig,
   defaultFinDesign,
   knot,
   noFins,
+  resolveFins,
   splineFromKnots,
   vec2,
   type BezierBoard,
@@ -90,5 +92,40 @@ describe('createFitBoardStore', () => {
     expect(store.getState().board!.fins.fins[0]!.trailingFromTail).toBeCloseTo(32, 3);
     store.getState().undo();
     expect(store.getState().board!.fins.fins[0]!.trailingFromTail).toBeCloseTo(initialX, 3);
+  });
+
+  it('gives Futures twinzer canards at least 5° cant by default and supports 9°', () => {
+    const store = createFitBoardStore();
+    const rawTwinzer: BezierBoard = {
+      ...makeTestBoard(),
+      fins: {
+        ...defaultFinConfig('twinzer', 'futures'),
+        canardBox: 'futures-canard',
+      },
+    };
+    store.getState().loadBoard(rawTwinzer, { fileName: 'twinzer.s3dx', format: 's3dx' });
+
+    const loaded = store.getState().board!;
+    expect(loaded.fins.canardBox).toBe('futures-canard');
+    const resolved = resolveFins(loaded);
+    expect(resolved[0]!.cant).toBe(5);
+    expect(resolved[0]!.plugCant).toBe(5);
+    expect(resolved[1]!.cant).toBe(5);
+
+    // Switching to 9° updates both canards cleanly
+    store.getState().setPlugCant('canard', 9);
+    const updated = resolveFins(store.getState().board!);
+    expect(updated[0]!.cant).toBe(9);
+    expect(updated[1]!.cant).toBe(9);
+
+    // On a fresh twinzer (FCS single default 9°), switching to Futures twinzer box defaults to 5°
+    const freshStore = createFitBoardStore();
+    freshStore.getState().loadBoard(makeTestBoard(), { fileName: 'fresh.board', format: 'board' });
+    freshStore.getState().setFinSetup('twinzer');
+    expect(resolveFins(freshStore.getState().board!)[0]!.cant).toBe(9);
+    freshStore.getState().setCanardBox('futures-canard');
+    const switched = resolveFins(freshStore.getState().board!);
+    expect(switched[0]!.cant).toBe(5);
+    expect(switched[1]!.cant).toBe(5);
   });
 });

@@ -128,7 +128,10 @@ export const prepopulateBoardWithFin = (
     // imported .brd / .s3dx boxes render with real 3D blades immediately.
     const needsDefaults = fins.fins.some((f) => !f.design);
     if (needsDefaults) {
-      const defaults = defaultBoardFins(fins.setup, fins.system);
+      const baseDefaults = defaultBoardFins(fins.setup, fins.system);
+      const defaults = fins.canardBox
+        ? withCanardBox(baseDefaults, fins.canardBox)
+        : baseDefaults;
       fins = {
         ...fins,
         fins: fins.fins.map((f, i) => {

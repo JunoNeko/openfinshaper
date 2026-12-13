@@ -12,6 +12,7 @@ import {
   getVolume,
   hasTailCutout,
   loftRing,
+  resolveFins,
   tessellateBoard,
   valueAt,
 } from '@openshaper/kernel';
@@ -108,6 +109,10 @@ describe('board importers with embedded fins, channels, and swallow tails', () =
     const canardCavs = cavities.filter((c) => c.kind === 'Futures twinzer');
     expect(canardCavs).toHaveLength(2);
     expect(canardCavs[0]!.steps[0]!.depth).toBeCloseTo(1.42, 2);
+    // Futures twinzer canards always have at least 5° cant
+    const resolved = resolveFins(board);
+    expect(resolved[0]!.cant).toBeGreaterThanOrEqual(5);
+    expect(resolved[1]!.cant).toBeGreaterThanOrEqual(5);
   });
 
   it('imports Asymmetric Fish.s3dx cleanly without exploding and preserves asymmetric twin fin boxes', () => {

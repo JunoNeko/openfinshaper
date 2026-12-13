@@ -188,7 +188,7 @@ const fromLibrary = (cfg: FinConfig, i: number, id: string, size: FinSize): FinS
   const spec = cfg.fins[i]!;
   const role = finGroups(cfg.setup)[i] ?? 'side';
   const d = makeLibraryFin(id, size, spec.side, cfg.system, role);
-  return d ? withFinDesign(spec, d, plugCantFor(cfg, role), { fin: id, size }) : spec;
+  return d ? withFinDesign(spec, d, plugCantFor(cfg, role, d.cant), { fin: id, size }) : spec;
 };
 
 /** Every fin of `cfg` from set `setId` at `size` (placement kept). */
@@ -234,7 +234,7 @@ export const withOwnFin = (cfg: FinConfig, i: number, d: FinDesign, name?: strin
       const role = roles[j] ?? 'side';
       const hand: FinHand | null = d.hand === null ? null : f.side > 0 ? 'right' : 'left';
       const placed = placeOnBase({ ...d, hand }, baseFor(cfg.system, role, d.base === 'us-box'));
-      const spec = withFinDesign(f, placed, plugCantFor(cfg, role));
+      const spec = withFinDesign(f, placed, plugCantFor(cfg, role, placed.cant));
       return name ? { ...spec, name } : spec;
     }),
   };
@@ -254,7 +254,7 @@ export const withFinSystem = (cfg: FinConfig, system: FinSystem): FinConfig => {
       if (f.library) return fromLibrary(next, i, f.library.fin, f.library.size);
       const role = roles[i] ?? 'side';
       const d = placeOnBase(f.design, baseFor(system, role, f.design.base === 'us-box'));
-      const spec = withFinDesign(f, d, plugCantFor(next, role));
+      const spec = withFinDesign(f, d, plugCantFor(next, role, d.cant));
       return f.name ? { ...spec, name: f.name } : spec;
     }),
   };
@@ -273,7 +273,7 @@ export const withPlugCant = (cfg: FinConfig, which: PlugCantGroup, cant: PlugCan
     ...next,
     fins: next.fins.map((f, i) => {
       if (!f.design) return f;
-      const spec = withFinDesign(f, f.design, plugCantFor(next, roles[i]), f.library);
+      const spec = withFinDesign(f, f.design, plugCantFor(next, roles[i], f.design.cant), f.library);
       return f.name ? { ...spec, name: f.name } : spec;
     }),
   };
