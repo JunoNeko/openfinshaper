@@ -40,6 +40,9 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { BoardViewcube } from './BoardViewcube';
 import {
   objectCenteredRotation,
@@ -366,27 +369,56 @@ function Navigation({ flipSeq }: { flipSeq: number }) {
   );
 }
 
+const SLICE_LINE_WIDTH = 2.25;
+
 const LineOverlay = memo(function LineOverlay({
   segments,
   color,
+  lineWidth = SLICE_LINE_WIDTH,
   renderOrder = 2,
 }: {
   segments: number[];
   color: string;
+  lineWidth?: number;
   renderOrder?: number;
 }) {
-  const geo = useMemo(() => {
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(segments), 3));
+  const { size, invalidate } = useThree();
+  const material = useMemo(() => {
+    const m = new LineMaterial({
+      color,
+      linewidth: lineWidth,
+      depthTest: false,
+      depthWrite: false,
+      worldUnits: false,
+    });
+    m.resolution.set(Math.max(1, size.width), Math.max(1, size.height));
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resolution synced in effect below
+  }, [color, lineWidth]);
+  useEffect(() => () => material.dispose(), [material]);
+
+  useEffect(() => {
+    material.resolution.set(Math.max(1, size.width), Math.max(1, size.height));
+    invalidate();
+  }, [material, size.width, size.height, invalidate]);
+
+  const geometry = useMemo(() => {
+    if (segments.length < 6) return null;
+    const g = new LineSegmentsGeometry();
+    g.setPositions(segments);
     return g;
   }, [segments]);
-  useEffect(() => () => geo.dispose(), [geo]);
-  if (segments.length < 6) return null;
-  return (
-    <lineSegments geometry={geo} renderOrder={renderOrder}>
-      <lineBasicMaterial color={color} depthTest={false} />
-    </lineSegments>
-  );
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+
+  const line = useMemo(() => {
+    if (!geometry) return null;
+    const l = new LineSegments2(geometry, material);
+    l.renderOrder = renderOrder;
+    return l;
+  }, [geometry, material, renderOrder]);
+
+  if (!line) return null;
+  return <primitive object={line} />;
 });
 
 const FitBoardScene = memo(function FitBoardScene({
