@@ -38,6 +38,8 @@ export type BoardSourceFormat = 'board' | 's3dx' | 's3d' | 'brd' | 'sample';
 export interface BoardSourceMeta {
   readonly fileName: string;
   readonly format: BoardSourceFormat;
+  /** True for the built-in default board (`rollerskate.board`), so reopening syncs activeFin. */
+  readonly isDefault?: boolean;
   /** Original raw text (decrypted for `.brd`) retained for surgical fin-position re-export. */
   readonly rawText?: string;
   readonly model?: string;
@@ -161,23 +163,39 @@ export const prepopulateBoardWithFin = (
   if (!activeFin) return withFins(b, fins);
 
   // Place the user's currently open fin into the slot(s) matching its role.
+  // Only overwrite slots whose role genuinely matches (e.g. on a twinzer default board,
+  // a side fin populates the side/twin pair and a canard populates the canard pair,
+  // while centre or quad-rear fins leave the twinzer's fins untouched).
   const groups = finGroups(fins.setup);
+  const isCanard = activeFin.base === 'fcs-single' || activeFin.base === 'futures-canard';
   const targetRole =
     activeFin.position === 'centre'
-      ? 'centre'
+      ? groups.includes('centre')
+        ? 'centre'
+        : undefined
       : activeFin.position === 'quad-rear'
         ? groups.includes('rear')
           ? 'rear'
-          : 'side'
-        : (activeFin.base === 'fcs-single' || activeFin.base === 'futures-canard') &&
-            groups.includes('canard')
-          ? 'canard'
+          : undefined
+        : isCanard
+          ? groups.includes('canard')
+            ? 'canard'
+            : undefined
           : groups.includes('side')
             ? 'side'
-            : groups[0];
+            : undefined;
 
   const firstIdx = targetRole ? groups.indexOf(targetRole) : -1;
   if (firstIdx >= 0) {
+    // When seating a canard onto a twinzer, match the board's canardBox to the active
+    // canard's tab (`futures-canard` vs `fcs-single`) so its tab & cant are preserved.
+    if (targetRole === 'canard') {
+      const desiredBox: CanardBox =
+        activeFin.base === 'futures-canard' ? 'futures-canard' : 'fcs-single';
+      if ((fins.canardBox ?? 'fcs-single') !== desiredBox) {
+        fins = withCanardBox(fins, desiredBox);
+      }
+    }
     // Use withOwnFin (temporarily symmetrical=true for initial pair seeding so both
     // port and starboard receive the open fin, then restore the board's symmetry flag).
     const wasSym = fins.symmetrical;

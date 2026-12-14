@@ -19,6 +19,8 @@
  * their generic blades (`buildFinBladeMesh`).
  */
 import type { BezierBoard } from './board';
+import { boardChannels } from './channel-layout';
+import { channelDepthAt } from './channels';
 import { DEG_TO_RAD } from './constants';
 import { finOutward, type FinDesign } from './fin-design/fin-design';
 import { finMesh, FIN_MESH_PREVIEW } from './fin-design/fin-mesh';
@@ -97,12 +99,15 @@ export const boardFinMesh = (b: BezierBoard, fin: ResolvedFin): BoardMesh => {
   return meshWithNormals(positions, Array.from(blade.indices));
 };
 
-/** How far below the bottom (cm) a box's patch is drawn, so it shows over the hull. */
-const BOX_PATCH_GAP = 0.04;
+/** How far below the bottom (cm) a box's patch is drawn, so it shows cleanly over the hull. */
+const BOX_PATCH_GAP = 0.06;
+
+/** Max 2D edge length (cm) for box patch subdivision so patches hug curved bottom contours. */
+const MAX_PATCH_EDGE = 1.0;
 
 /**
  * Each fin's box or plug as the bottom shows it (fin integration): its widest outline (a
- * Futures flange, an FCS II plug) as a thin patch on the bottom, for the 3D view's
+ * Futures flange, an FCS II plug) as a thin conformed patch on the bottom, for the 3D view's
  * Boxes toggle: how close a flange comes to the rail is plain to see. Only the systems
  * whose boxes are known (`finCavities`).
  */
@@ -119,16 +124,71 @@ export const finBoxOutlines = (b: BezierBoard): Vec2[][] =>
     planOutline(c, c.steps.reduce((m, s) => (polygonArea(s.outline) > polygonArea(m.outline) ? s : m))), // prettier-ignore
   );
 
-/** A box's outline laid on the bottom, a hair below it. */
+/**
+ * Shared-edge 1-to-4 midpoint subdivision in plan so long triangles spanning a box outline
+ * gain interior vertices that conform to curved bottom rocker, concave, and channels.
+ */
+const subdividePlan = (
+  plan: readonly Vec2[],
+  initialTris: readonly [number, number, number][],
+  maxEdge = MAX_PATCH_EDGE,
+  maxPasses = 3,
+): { pts: Vec2[]; tris: [number, number, number][] } => {
+  const pts: Vec2[] = plan.map((p) => ({ x: p.x, y: p.y }));
+  let tris: [number, number, number][] = initialTris.map((t) => [t[0], t[1], t[2]]);
+  const maxEdgeSq = maxEdge * maxEdge;
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let longestSq = 0;
+    for (const [a, b, c] of tris) {
+      const pa = pts[a]!;
+      const pb = pts[b]!;
+      const pc = pts[c]!;
+      longestSq = Math.max(
+        longestSq,
+        (pa.x - pb.x) ** 2 + (pa.y - pb.y) ** 2,
+        (pb.x - pc.x) ** 2 + (pb.y - pc.y) ** 2,
+        (pc.x - pa.x) ** 2 + (pc.y - pa.y) ** 2,
+      );
+    }
+    if (longestSq <= maxEdgeSq) break;
+    const edgeMid = new Map<string, number>();
+    const mid = (i: number, j: number): number => {
+      const key = i < j ? `${i},${j}` : `${j},${i}`;
+      const existing = edgeMid.get(key);
+      if (existing !== undefined) return existing;
+      const p = pts[i]!;
+      const q = pts[j]!;
+      const idx = pts.length;
+      pts.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+      edgeMid.set(key, idx);
+      return idx;
+    };
+    const next: [number, number, number][] = [];
+    for (const [a, b, c] of tris) {
+      const ab = mid(a, b);
+      const bc = mid(b, c);
+      const ca = mid(c, a);
+      next.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+    }
+    tris = next;
+  }
+  return { pts, tris };
+};
+
+/** A box's outline laid on the bottom (channels included), subdivided so it never clips into the hull. */
 const boxPatch = (b: BezierBoard, plan: readonly Vec2[]): BoardMesh => {
+  const channels = boardChannels(b);
+  const { pts, tris } = subdividePlan(plan, triangulatePolygon(plan));
   const positions: number[] = [];
-  for (const p of plan) {
-    const z = bottomZAt(b, p.x, Math.abs(p.y));
-    positions.push(p.x, p.y, (Number.isFinite(z) ? z : 0) - BOX_PATCH_GAP);
+  for (const p of pts) {
+    const ay = Math.abs(p.y);
+    const z = bottomZAt(b, p.x, ay);
+    const ch = channelDepthAt(channels, p.x, ay);
+    positions.push(p.x, p.y, (Number.isFinite(z) ? z : 0) + ch - BOX_PATCH_GAP);
   }
   const indices: number[] = [];
   // Facing down, out of the bottom.
-  for (const [i, j, k] of triangulatePolygon(plan)) indices.push(i, k, j);
+  for (const [i, j, k] of tris) indices.push(i, k, j);
   return meshWithNormals(positions, indices);
 };
 

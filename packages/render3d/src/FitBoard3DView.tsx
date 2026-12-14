@@ -50,6 +50,22 @@ import { orthographicZoomFor, upForViewDirection } from './view-framing';
 
 export type BoardSliceAxis = 'x' | 'y';
 
+export type BoardLightingPreset = 'shaping-bay' | 'raking' | 'studio' | 'bright';
+
+export const BOARD_LIGHTING_PRESETS: readonly BoardLightingPreset[] = [
+  'shaping-bay',
+  'raking',
+  'studio',
+  'bright',
+];
+
+export const BOARD_LIGHTING_LABELS: Record<BoardLightingPreset, string> = {
+  'shaping-bay': 'Shaping bay',
+  raking: 'Raking',
+  studio: 'Studio',
+  bright: 'Bright',
+};
+
 export interface BoardSliceConfig {
   readonly on: boolean;
   readonly axis: BoardSliceAxis;
@@ -65,13 +81,14 @@ export interface FitBoard3DViewProps {
   translucent?: boolean;
   /** Show bottom fin box/plug patches and internal cavity shells (default true). */
   showBoxes?: boolean;
+  /** Lighting rig preset for inspecting contours, channels, and rails. */
+  lighting?: BoardLightingPreset;
   /** Analytical slice plane (cuts blank, fin boxes, and fin blades). */
   slice?: BoardSliceConfig | null;
   className?: string;
 }
 
 const DEFAULT_FACE_SIZE = 1.0;
-const BOARD_COLOR = '#E4ECF4';
 const FIN_COLOR = '#22D3EE';
 const FIN_SELECTED_COLOR = '#F59E0B';
 const BOX_COLOR = '#181B22';
@@ -80,6 +97,68 @@ const GIZMO_MARGIN = 56;
 const FLIP_BUTTON_SIZE = 56;
 const VIEWCUBE_HIT_EXTENT = 2 * GIZMO_MARGIN;
 const FLIP_ABOUT_LENGTH = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
+
+interface LightingRig {
+  readonly boardColor: string;
+  readonly roughness: number;
+  readonly metalness: number;
+  readonly ambient: number;
+  readonly hemi?: { readonly sky: string; readonly ground: string; readonly intensity: number };
+  readonly dirs: readonly {
+    readonly pos: [number, number, number];
+    readonly intensity: number;
+    readonly color?: string;
+  }[];
+}
+
+const LIGHTING_RIGS: Record<BoardLightingPreset, LightingRig> = {
+  'shaping-bay': {
+    boardColor: '#D0DBE6',
+    roughness: 0.36,
+    metalness: 0.03,
+    ambient: 0.14,
+    hemi: { sky: '#CBD5E1', ground: '#334155', intensity: 0.24 },
+    dirs: [
+      { pos: [10, 230, -32], intensity: 0.95, color: '#F8FAFC' },
+      { pos: [-25, -230, 38], intensity: 0.52, color: '#E2E8F0' },
+      { pos: [-210, 30, -85], intensity: 0.34, color: '#BAE6FD' },
+    ],
+  },
+  raking: {
+    boardColor: '#C8D4E0',
+    roughness: 0.24,
+    metalness: 0.06,
+    ambient: 0.06,
+    hemi: { sky: '#94A3B8', ground: '#1E293B', intensity: 0.12 },
+    dirs: [
+      { pos: [40, 260, -24], intensity: 1.35, color: '#FFFFFF' },
+      { pos: [-160, -180, -45], intensity: 0.22, color: '#7DD3FC' },
+    ],
+  },
+  studio: {
+    boardColor: '#DAE3EC',
+    roughness: 0.42,
+    metalness: 0.02,
+    ambient: 0.26,
+    hemi: { sky: '#E2E8F0', ground: '#475569', intensity: 0.26 },
+    dirs: [
+      { pos: [110, 140, -180], intensity: 0.82, color: '#FFFDF8' },
+      { pos: [-120, -120, 160], intensity: 0.52, color: '#E2E8F0' },
+      { pos: [0, 180, 70], intensity: 0.32, color: '#BAE6FD' },
+    ],
+  },
+  bright: {
+    boardColor: '#E4ECF4',
+    roughness: 0.48,
+    metalness: 0.02,
+    ambient: 0.52,
+    dirs: [
+      { pos: [120, 140, 220], intensity: 0.85 },
+      { pos: [-120, -140, -180], intensity: 0.65 },
+      { pos: [0, 180, -90], intensity: 0.35 },
+    ],
+  },
+};
 
 /** Convert a kernel BoardMesh to Three.js BufferGeometry without centering. */
 const rawGeometry = (mesh: BoardMesh): BufferGeometry => {
@@ -316,6 +395,7 @@ const FitBoardScene = memo(function FitBoardScene({
   onSelectFin,
   translucent,
   showBoxes,
+  lighting,
   slice,
   flipSeq,
 }: {
@@ -324,6 +404,7 @@ const FitBoardScene = memo(function FitBoardScene({
   onSelectFin?: (index: number | null) => void;
   translucent: boolean;
   showBoxes: boolean;
+  lighting: BoardLightingPreset;
   slice: BoardSliceConfig | null;
   flipSeq: number;
 }) {
@@ -404,22 +485,32 @@ const FitBoardScene = memo(function FitBoardScene({
     onSelectFin?.(index);
   };
 
+  const rig = LIGHTING_RIGS[lighting];
+
   return (
     <>
       <OrthographicFit span={span} frameKey={frameKey} />
       <Navigation flipSeq={flipSeq} />
-      <ambientLight intensity={0.65} />
-      <directionalLight position={[120, 140, 220]} intensity={1.1} />
-      <directionalLight position={[-120, -140, -180]} intensity={0.85} />
-      <directionalLight position={[0, 180, -90]} intensity={0.45} />
+      <ambientLight intensity={rig.ambient} />
+      {rig.hemi && (
+        <hemisphereLight args={[rig.hemi.sky, rig.hemi.ground, rig.hemi.intensity]} />
+      )}
+      {rig.dirs.map((d, i) => (
+        <directionalLight
+          key={`dir-${lighting}-${i}`}
+          position={d.pos}
+          intensity={d.intensity}
+          color={d.color ?? '#FFFFFF'}
+        />
+      ))}
 
       <group position={offset}>
         {/* Read-only board hull */}
         <mesh geometry={hullGeo}>
           <meshStandardMaterial
-            color={BOARD_COLOR}
-            roughness={0.42}
-            metalness={0.02}
+            color={rig.boardColor}
+            roughness={rig.roughness}
+            metalness={rig.metalness}
             side={DoubleSide}
             transparent={seeThrough}
             opacity={seeThrough ? 0.34 : 1}
@@ -442,8 +533,15 @@ const FitBoardScene = memo(function FitBoardScene({
         {/* Bottom fin box/plug surface patches */}
         {showBoxes &&
           boxGeos.map((g, i) => (
-            <mesh key={`box-${i}`} geometry={g}>
-              <meshStandardMaterial color={BOX_COLOR} roughness={0.6} side={DoubleSide} />
+            <mesh key={`box-${i}`} geometry={g} renderOrder={1}>
+              <meshStandardMaterial
+                color={BOX_COLOR}
+                roughness={0.6}
+                side={DoubleSide}
+                polygonOffset
+                polygonOffsetFactor={-2}
+                polygonOffsetUnits={-2}
+              />
             </mesh>
           ))}
 
@@ -505,6 +603,7 @@ export function FitBoard3DView({
   onSelectFin,
   translucent = false,
   showBoxes = true,
+  lighting = 'shaping-bay',
   slice = null,
   className = 'h-full w-full',
 }: FitBoard3DViewProps) {
@@ -528,6 +627,7 @@ export function FitBoard3DView({
           onSelectFin={onSelectFin}
           translucent={translucent}
           showBoxes={showBoxes}
+          lighting={lighting}
           slice={slice}
           flipSeq={flipSeq}
         />

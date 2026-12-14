@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { defaultFinDesign } from '@openshaper/kernel';
+import { defaultCanard, defaultFinDesign, placeOnBase } from '@openshaper/kernel';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { lengthUnitByKey } from '../../format';
@@ -13,13 +13,15 @@ vi.mock('@openshaper/render3d', () => ({
   FitBoard3DView: ({
     slice,
     showBoxes = true,
+    lighting = 'shaping-bay',
   }: {
     slice?: { on: boolean; axis: string; at: number } | null;
     showBoxes?: boolean;
+    lighting?: string;
   }) => (
     <div data-testid="mock-fit-3d-view">
       {slice?.on ? `slice:${slice.axis}:${slice.at.toFixed(1)}` : 'slice:off'}|boxes:
-      {showBoxes ? 'on' : 'off'}
+      {showBoxes ? 'on' : 'off'}|light:{lighting}
     </div>
   ),
 }));
@@ -88,16 +90,31 @@ describe('FitFinsOverlay', () => {
     await waitFor(() => {
       expect(screen.getByTestId('mock-fit-3d-view')).toBeTruthy();
     });
-    expect(screen.getByTestId('mock-fit-3d-view').textContent).toBe('slice:off|boxes:on');
+    expect(screen.getByTestId('mock-fit-3d-view').textContent).toBe(
+      'slice:off|boxes:on|light:shaping-bay',
+    );
+
+    const lightSelect = screen.getByLabelText('3D lighting') as HTMLSelectElement;
+    expect(lightSelect.value).toBe('shaping-bay');
+    fireEvent.change(lightSelect, { target: { value: 'raking' } });
+    expect(screen.getByTestId('mock-fit-3d-view').textContent).toBe(
+      'slice:off|boxes:on|light:raking',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Hide boxes' }));
-    expect(screen.getByTestId('mock-fit-3d-view').textContent).toBe('slice:off|boxes:off');
+    expect(screen.getByTestId('mock-fit-3d-view').textContent).toBe(
+      'slice:off|boxes:off|light:raking',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Show boxes' }));
-    expect(screen.getByTestId('mock-fit-3d-view').textContent).toBe('slice:off|boxes:on');
+    expect(screen.getByTestId('mock-fit-3d-view').textContent).toBe(
+      'slice:off|boxes:on|light:raking',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /Slice/i }));
     await waitFor(() => {
-      expect(screen.getByTestId('mock-fit-3d-view').textContent).toMatch(/^slice:x:.*\|boxes:on$/);
+      expect(screen.getByTestId('mock-fit-3d-view').textContent).toMatch(
+        /^slice:x:.*\|boxes:on\|light:raking$/,
+      );
     });
     expect(screen.getByLabelText('Slice X position')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Longitudinal/i })).toBeNull();
@@ -105,6 +122,33 @@ describe('FitFinsOverlay', () => {
     // Close via top-right X button
     fireEvent.click(screen.getByRole('button', { name: 'Close Fit Fins' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-syncs the default board when reopened with a different currently viewed canard fin', () => {
+    const { unmount } = render(
+      <FitFinsOverlay
+        activeFin={defaultFinDesign('side', 'left')}
+        activeFinName="first-side"
+        initialUnits={mm}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'P3' }));
+    expect(screen.getByText(/first-side/)).toBeTruthy();
+    unmount();
+
+    // Reopen while viewing a Futures Twinzer canard -> default board loads the canard into P1/S2
+    const myCanard = placeOnBase(defaultCanard('left'), 'futures-canard');
+    render(
+      <FitFinsOverlay
+        activeFin={myCanard}
+        activeFinName="active-futures-canard"
+        initialUnits={mm}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'P1' }));
+    expect(screen.getByText(/active-futures-canard/)).toBeTruthy();
   });
 
   it('opens a real Shape3D twinzer (.s3dx) with swallow tail, channels, and 4 fin slots, and supports undo/redo', async () => {

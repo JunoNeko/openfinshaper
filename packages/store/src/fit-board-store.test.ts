@@ -2,10 +2,12 @@
 import {
   board,
   crossSection,
+  defaultCanard,
   defaultFinConfig,
   defaultFinDesign,
   knot,
   noFins,
+  placeOnBase,
   resolveFins,
   splineFromKnots,
   vec2,
@@ -128,5 +130,70 @@ describe('createFitBoardStore', () => {
     const switched = resolveFins(freshStore.getState().board!);
     expect(switched[0]!.cant).toBe(5);
     expect(switched[1]!.cant).toBe(5);
+  });
+
+  it('prepopulates a twinzer board only when the active fin is a side fin or canard', () => {
+    const twinzerBase: BezierBoard = {
+      ...makeTestBoard(),
+      fins: defaultFinConfig('twinzer', 'futures'),
+    };
+
+    // 1. Side fin -> populates main side/twin pair (indices 2, 3)
+    const sideStore = createFitBoardStore();
+    sideStore
+      .getState()
+      .loadBoard(
+        twinzerBase,
+        { fileName: 'rollerskate.board', format: 'board', isDefault: true },
+        defaultFinDesign('side', 'left'),
+        'Custom Side',
+      );
+    expect(sideStore.getState().board!.fins.fins[2]!.name).toBe('Custom Side');
+    expect(sideStore.getState().board!.fins.fins[3]!.name).toBe('Custom Side');
+    expect(sideStore.getState().board!.fins.fins[0]!.name).toBeUndefined();
+
+    // 2. Futures Twinzer canard -> switches canardBox to futures-canard and populates canards (0, 1)
+    const canardStore = createFitBoardStore();
+    const futuresCanard = placeOnBase(defaultCanard('left'), 'futures-canard');
+    canardStore
+      .getState()
+      .loadBoard(
+        twinzerBase,
+        { fileName: 'rollerskate.board', format: 'board', isDefault: true },
+        futuresCanard,
+        'My Futures Canard',
+      );
+    const canardBoard = canardStore.getState().board!;
+    expect(canardBoard.fins.canardBox).toBe('futures-canard');
+    expect(canardBoard.fins.fins[0]!.name).toBe('My Futures Canard');
+    expect(canardBoard.fins.fins[1]!.name).toBe('My Futures Canard');
+    expect(resolveFins(canardBoard)[0]!.cant).toBeGreaterThanOrEqual(5);
+
+    // 3. Centre or quad-rear fin -> leaves twinzer fins untouched
+    const centreStore = createFitBoardStore();
+    centreStore
+      .getState()
+      .loadBoard(
+        twinzerBase,
+        { fileName: 'rollerskate.board', format: 'board', isDefault: true },
+        defaultFinDesign('centre'),
+        'My Centre Fin',
+      );
+    expect(centreStore.getState().board!.fins.fins.every((f) => f.name !== 'My Centre Fin')).toBe(
+      true,
+    );
+
+    const rearStore = createFitBoardStore();
+    rearStore
+      .getState()
+      .loadBoard(
+        twinzerBase,
+        { fileName: 'rollerskate.board', format: 'board', isDefault: true },
+        defaultFinDesign('quad-rear', 'left'),
+        'My Quad Rear',
+      );
+    expect(rearStore.getState().board!.fins.fins.every((f) => f.name !== 'My Quad Rear')).toBe(
+      true,
+    );
   });
 });

@@ -38,34 +38,47 @@ import { vec2, type Vec2 } from './vec2';
 const pts = (xy: readonly (readonly [number, number])[]): readonly Vec2[] =>
   xy.map(([x, y]) => vec2(x, y));
 
-/** The Futures flange step's outline (cm): x along the fin base toward the nose, y across. */
-// prettier-ignore
-const FUTURES_FLANGE = pts([
-  [-7.7562, 0.1776], [-7.596, 0.2453], [-7.4512, -0.2588], [-7.4058, -0.452], [-7.3368, -0.6381], [-7.2454, -0.8143],
-  [-7.1328, -0.9779], [-7.0028, -1.1245], [-6.8544, -1.2516], [-6.6891, -1.3606], [-6.5111, -1.4486], [-6.3237, -1.5139],
-  [-6.1296, -1.5556], [-5.9204, -1.5734], [-5.6817, -1.5753], [-5.4234, -1.5752], [-5.1628, -1.5752], [-4.9021, -1.5752],
-  [-4.6415, -1.5752], [-4.3809, -1.5752], [-4.1202, -1.5752], [-3.8596, -1.5752], [-3.599, -1.5752], [-3.3383, -1.5752],
-  [-3.0777, -1.5752], [-2.8171, -1.5752], [-2.5564, -1.5752], [-2.2958, -1.5752], [-2.0352, -1.5752], [-1.7745, -1.5752],
-  [-1.5139, -1.5752], [-1.2533, -1.5752], [-0.9926, -1.5752], [-0.732, -1.5752], [-0.4714, -1.5752], [-0.2107, -1.5752],
-  [0.0499, -1.5752], [0.3105, -1.5752], [0.5712, -1.5752], [0.8318, -1.5752], [1.0924, -1.5752], [1.3531, -1.5752],
-  [1.6137, -1.5752], [1.8743, -1.5752], [2.135, -1.5752], [2.3956, -1.5752], [2.6562, -1.5752], [2.9169, -1.5752],
-  [3.1775, -1.5752], [3.4381, -1.5752], [3.6988, -1.5752], [3.9594, -1.5752], [4.22, -1.5752], [4.4807, -1.5752],
-  [4.7413, -1.5752], [5.0019, -1.5752], [5.2626, -1.5752], [5.5232, -1.5752], [5.7762, -1.5753], [6.0043, -1.5689],
-  [6.2072, -1.5427], [6.3985, -1.4932], [6.5798, -1.4204], [6.7507, -1.3235], [6.9101, -1.2052], [7.0536, -1.068],
-  [7.1791, -0.9142], [7.2846, -0.7461], [7.3684, -0.5663], [7.4285, -0.3804], [7.4778, -0.1092], [7.6541, 0.267],
-  [7.7561, -0.1774], [7.596, -0.2453], [7.4512, 0.2588], [7.4058, 0.452], [7.3368, 0.6381], [7.2454, 0.8143],
-  [7.1328, 0.9779], [7.0028, 1.1245], [6.8544, 1.2516], [6.6891, 1.3606], [6.5111, 1.4486], [6.3237, 1.5139],
-  [6.1296, 1.5556], [5.9204, 1.5734], [5.6817, 1.5753], [5.4234, 1.5752], [5.1628, 1.5752], [4.9021, 1.5752],
-  [4.6415, 1.5752], [4.3809, 1.5752], [4.1202, 1.5752], [3.8596, 1.5752], [3.599, 1.5752], [3.3383, 1.5752],
-  [3.0777, 1.5752], [2.8171, 1.5752], [2.5564, 1.5752], [2.2958, 1.5752], [2.0352, 1.5752], [1.7745, 1.5752],
-  [1.5139, 1.5752], [1.2533, 1.5752], [0.9926, 1.5752], [0.732, 1.5752], [0.4714, 1.5752], [0.2107, 1.5752],
-  [-0.0499, 1.5752], [-0.3105, 1.5752], [-0.5712, 1.5752], [-0.8318, 1.5752], [-1.0924, 1.5752], [-1.3531, 1.5752],
-  [-1.6137, 1.5752], [-1.8743, 1.5752], [-2.135, 1.5752], [-2.3956, 1.5752], [-2.6562, 1.5752], [-2.9169, 1.5752],
-  [-3.1775, 1.5752], [-3.4381, 1.5752], [-3.6988, 1.5752], [-3.9594, 1.5752], [-4.22, 1.5752], [-4.4807, 1.5752],
-  [-4.7413, 1.5752], [-5.0019, 1.5752], [-5.2626, 1.5752], [-5.5232, 1.5752], [-5.7762, 1.5753], [-6.0043, 1.5689],
-  [-6.2073, 1.5427], [-6.3985, 1.4932], [-6.5798, 1.4204], [-6.7507, 1.3235], [-6.9101, 1.2052], [-7.0536, 1.068],
-  [-7.1791, 0.9142], [-7.2846, 0.7461], [-7.3684, 0.5663], [-7.4285, 0.3804], [-7.4779, 0.109], [-7.6543, -0.2669],
-]);
+/** Build a closed stadium (capsule) outline in cm, centred at `xOffset` along the base. */
+const stadiumOutline = (
+  length: number,
+  width: number,
+  xOffset = 0,
+  arcSteps = 20,
+): readonly Vec2[] => {
+  const r = width / 2;
+  const straight = Math.max(0, length - width);
+  const halfStraight = straight / 2;
+  const sideSteps = Math.max(1, Math.round(straight / 1.0));
+  const out: Vec2[] = [];
+  // Front semicircle (-PI/2 to +PI/2)
+  for (let i = 0; i <= arcSteps; i++) {
+    const a = -Math.PI / 2 + (i / arcSteps) * Math.PI;
+    out.push(vec2(xOffset + halfStraight + r * Math.cos(a), r * Math.sin(a)));
+  }
+  // Upper straight edge (+halfStraight → -halfStraight at y = +r)
+  for (let i = 1; i < sideSteps; i++) {
+    const t = i / sideSteps;
+    out.push(vec2(xOffset + halfStraight - straight * t, r));
+  }
+  // Rear semicircle (+PI/2 to 3*PI/2)
+  for (let i = 0; i <= arcSteps; i++) {
+    const a = Math.PI / 2 + (i / arcSteps) * Math.PI;
+    out.push(vec2(xOffset - halfStraight + r * Math.cos(a), r * Math.sin(a)));
+  }
+  // Lower straight edge (-halfStraight → +halfStraight at y = -r)
+  for (let i = 1; i < sideSteps; i++) {
+    const t = i / sideSteps;
+    out.push(vec2(xOffset - halfStraight + straight * t, -r));
+  }
+  return out;
+};
+
+/**
+ * The Futures flange step's outline (cm): x along the fin base toward the nose, y across.
+ * Clean stadium matching the 155.1 × 31.5 mm routed cavity (R = 15.75 mm ends), without
+ * the self-intersecting alignment-notch artifacts from the raw jig STL trace.
+ */
+const FUTURES_FLANGE = stadiumOutline(15.51, 3.15, 0, 24);
 
 /** The Futures box body's outline (cm), as {@link FUTURES_FLANGE}. */
 // prettier-ignore
@@ -131,24 +144,6 @@ const FCS_SINGLE = Array.from({ length: 48 }, (_, i) => {
   const r = FCS_SINGLE_PLUG.diameter / 2;
   return vec2(r * Math.cos(a), r * Math.sin(a));
 });
-
-/** Build a closed stadium (capsule) outline in cm, centred at `xOffset` along the base. */
-const stadiumOutline = (length: number, width: number, xOffset = 0, arcSteps = 20): readonly Vec2[] => {
-  const r = width / 2;
-  const halfStraight = Math.max(0, (length - width) / 2);
-  const out: Vec2[] = [];
-  // Front semicircle (-PI/2 to +PI/2)
-  for (let i = 0; i <= arcSteps; i++) {
-    const a = -Math.PI / 2 + (i / arcSteps) * Math.PI;
-    out.push(vec2(xOffset + halfStraight + r * Math.cos(a), r * Math.sin(a)));
-  }
-  // Rear semicircle (+PI/2 to 3*PI/2)
-  for (let i = 0; i <= arcSteps; i++) {
-    const a = Math.PI / 2 + (i / arcSteps) * Math.PI;
-    out.push(vec2(xOffset - halfStraight + r * Math.cos(a), r * Math.sin(a)));
-  }
-  return out;
-};
 
 /**
  * The Futures twinzer / canard box outer flange outline (cm), from owner's physical

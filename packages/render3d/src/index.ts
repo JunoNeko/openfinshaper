@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** @openshaper/render3d — Three.js 3D fin preview. */
 export {
+  BOARD_LIGHTING_LABELS,
+  BOARD_LIGHTING_PRESETS,
   FitBoard3DView,
+  type BoardLightingPreset,
   type BoardSliceAxis,
   type BoardSliceConfig,
   type FitBoard3DViewProps,

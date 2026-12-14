@@ -37,8 +37,9 @@ import {
   type FinDesign,
 } from '@openshaper/kernel';
 import { createFitBoardStore, type FitBoardState } from '@openshaper/store';
+import type { BoardLightingPreset } from '@openshaper/render3d';
 import { Button, Menu, MenuBar, type MenuItem } from '@openshaper/ui';
-import { Copy, FolderOpen, Redo2, Scissors, Undo2, X } from 'lucide-react';
+import { Copy, FolderOpen, Redo2, Scissors, Sun, Undo2, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 import {
@@ -58,6 +59,13 @@ const FitBoard3DView = lazy(() =>
 );
 
 type FitViewTab = 'outline' | 'profile' | '3d';
+
+const LIGHTING_OPTIONS: readonly { value: BoardLightingPreset; label: string }[] = [
+  { value: 'shaping-bay', label: 'Shaping bay' },
+  { value: 'raking', label: 'Raking' },
+  { value: 'studio', label: 'Studio' },
+  { value: 'bright', label: 'Bright' },
+];
 
 export interface FitFinsOverlayProps {
   activeFin: FinDesign | null;
@@ -149,14 +157,17 @@ export function FitFinsOverlay({
   // 3D analytical Slice & display controls (Cross-section X only)
   const [translucent, setTranslucent] = useState(false);
   const [showBoxes, setShowBoxes] = useState(true);
+  const [lighting, setLighting] = useState<BoardLightingPreset>('shaping-bay');
   const [sliceOn, setSliceOn] = useState(false);
   const [slicePosCm, setSlicePosCm] = useState<number>(28);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Load rollerskate.board by default on first open if no board has been loaded yet.
+  // Load rollerskate.board by default on first open, and keep it synced to the user's
+  // currently viewed side fin or canard when reopening without unsaved board edits.
   useEffect(() => {
-    if (!store.getState().board) {
+    const state = store.getState();
+    if (!state.board || (state.source?.isDefault && state.past.length === 0)) {
       const def = createDefaultFitBoard();
       store.getState().loadBoard(def.board, def.source, activeFin, activeFinName);
     }
@@ -529,11 +540,12 @@ export function FitFinsOverlay({
                   onSelectFin={(idx) => store.getState().selectFin(idx)}
                   translucent={translucent}
                   showBoxes={showBoxes}
+                  lighting={lighting}
                   slice={sliceOn ? { on: true, axis: 'x', at: slicePosCm } : null}
                 />
               </Suspense>
 
-              {/* 3D Analytical toolbar — Slice & box visibility */}
+              {/* 3D Analytical toolbar — Slice, box visibility, and lighting */}
               <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
@@ -567,6 +579,24 @@ export function FitFinsOverlay({
                 >
                   {showBoxes ? 'Hide boxes' : 'Show boxes'}
                 </Button>
+                <label
+                  title="3D lighting preset"
+                  className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-card/85 px-2 text-xs text-muted-foreground backdrop-blur"
+                >
+                  <Sun className="h-3.5 w-3.5 shrink-0" />
+                  <select
+                    aria-label="3D lighting"
+                    value={lighting}
+                    onChange={(e) => setLighting(e.target.value as BoardLightingPreset)}
+                    className="bg-transparent text-xs font-medium text-foreground focus:outline-none"
+                  >
+                    {LIGHTING_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value} className="bg-card text-foreground">
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
               {/* 3D Slice slider & live readouts */}

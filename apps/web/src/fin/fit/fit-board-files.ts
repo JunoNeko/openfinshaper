@@ -39,6 +39,7 @@ export const createDefaultFitBoard = (): LoadedBoardFile => {
     source: {
       fileName: 'rollerskate.board',
       format: 'board',
+      isDefault: true,
       rawText: rollerskateRaw,
       model: typeof parsed.metadata?.model === 'string' ? parsed.metadata.model : 'Rollerskate',
       designer:
