@@ -749,9 +749,7 @@ export const smoothMap = (d: FinDesign): SmoothMap => {
     const frame = sweepFrame(d);
     const baseExtremes = outlineExtremes(d.outline);
     const extremes =
-      foilRear && rear
-        ? [...baseExtremes, { x: rear.cornerX, y: rear.cornerZ }]
-        : baseExtremes;
+      foilRear && rear ? [...baseExtremes, { x: rear.cornerX, y: rear.cornerZ }] : baseExtremes;
     const { layout: first, grid: firstGrid } = layoutAbout(d, frame, 0.5, extremes);
     kept = bounded(
       byLine,
@@ -848,17 +846,19 @@ export const smoothMap = (d: FinDesign): SmoothMap => {
       const sr = (k / REF_SAMPLES) * refMap.sTip;
       return layoutPoint(refMap, sr, layoutU(refMap, sr, refBelow(sr)));
     });
-    const clampFrac = (v: number) =>
-      Math.min(0.85, Math.max(FIN_THICKNESS_PATH_LIMITS.min, v));
+    const clampFrac = (v: number) => Math.min(0.85, Math.max(FIN_THICKNESS_PATH_LIMITS.min, v));
     const belowFracs = new Float64Array(BELOW_ROWS + 1);
     const b0 = layoutPoint(layout, 0, 0);
     const b1 = layoutPoint(layout, 0, 1);
     const baseSpan = b0.x - b1.x;
-    belowFracs[0] =
-      baseSpan > 1e-9 ? clampFrac((b0.x - refSpine[0]!.x) / baseSpan) : below(0);
+    belowFracs[0] = baseSpan > 1e-9 ? clampFrac((b0.x - refSpine[0]!.x) / baseSpan) : below(0);
     belowFracs[BELOW_ROWS] = below(sTip);
     let refStart = 1;
-    const findRefCross = (row: readonly P2[], from: number, to: number): [number, number] | null => {
+    const findRefCross = (
+      row: readonly P2[],
+      from: number,
+      to: number,
+    ): [number, number] | null => {
       for (let i = from; i < to; i++) {
         const a = refSpine[i - 1]!;
         const b = refSpine[i]!;
@@ -1185,23 +1185,35 @@ export const smoothBladeOf = (b: PreparedBlade): SmoothBlade => {
   const ds = 1e-4;
   const fall = t0 > 0 ? (scale(sTip) - scale(sTip - ds)) / ds / t0 : 0;
   const carried = (s: number) => t0 * Math.exp(fall * (s - sTip));
-  /** The factor on the foil's faces at row s where the foil is `f` of its thickest. */
-  const faceScale = (s: number, f: number): number => {
+  // How the harmonic boost Δt = c·(g − f·r) splits between the outside and inside faces:
+  // proportional to where the tip foil's thickest point sits across y = 0 (½ symmetric,
+  // 1 flat- or concave-inside, 0.8 on an 80/20 double foil). Scaling (o, n) by k = scale(s)
+  // and adding Δt separately avoids dividing by f: when a foil has a lifted nose or tail
+  // (o = n ≠ 0 at f = 0), multiplying (o, n) by (c·r)/(f + r − f·r) held the edge offset at
+  // o·c all the way to r = 0 and then snapped discontinuously to 0, leaving a step where the
+  // leading and trailing edges meet or where the taper meets the minimum thickness.
+  const tipThick = tip.thickness > 0 ? sectionShapeAt(tip.sec, tip.at) : [0, 0];
+  const extraShare =
+    tip.sec.inside === null
+      ? 0.5
+      : tip.thickness > 0
+        ? Math.min(1, Math.max(0, tipThick[0]! / tip.thickness))
+        : 1;
+  /** Extra thickness Δt = c·g(f, r) − f·scale(s) added past the tip line to prevent a concave neck. */
+  const extraThickness = (s: number, f: number): number => {
     const k = scale(s);
-    if (s <= sTip || !(t0 > 0)) return k;
+    if (s <= sTip || !(t0 > 0) || !(f > 0 && f < 1)) return 0;
     const c = carried(s);
     const r = k / c;
-    if (r >= 1) return k;
-    if (!(r > 0)) return 0;
-    if (!(f > 0)) return c;
-    // g / f, so the faces keep the foil's shape at its thickest and close as the nearer one.
-    return (c * r) / (f + r - f * r);
+    if (!(r > 0 && r < 1)) return 0;
+    return (c * f * r * (1 - f) * (1 - r)) / (f + r - f * r);
   };
   const offsets = (s: number, u: number): [number, number] => {
     const [o, n, share] = foil(s, alongAt(s, u));
-    const k = faceScale(s, o - n);
-    let out = o * k + m * share;
-    let ins = n * k - m * (1 - share);
+    const k = scale(s);
+    const extra = extraThickness(s, o - n);
+    let out = o * k + extra * extraShare + m * share;
+    let ins = n * k - extra * (1 - extraShare) - m * (1 - share);
     const { outside: lamOut, inside: lamIn } = b.laminate;
     const lam = lamOut + lamIn;
     if (lam > 0) {

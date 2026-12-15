@@ -278,6 +278,85 @@ describe('the ends of the last row', () => {
     // As it was, the steps shrank by 28% toward the top (0.097 → 0.070 mm); now they hold.
     expect(steps[steps.length - 1]!).toBeGreaterThan(steps[0]! * 0.95);
   });
+
+  it('closes a lifted-nose elliptical fin without a step where leading and trailing edges meet', () => {
+    // Regression: when a foil has a lifted leading edge (o = n > 0 at u = 0), dividing the
+    // harmonic closing by f = o − n kept the edge offset at o·carried(s) all the way to r = 0
+    // and then snapped discontinuously to 0 — either at the tip point (s = 1) or mid-edge
+    // where an export minimum thickness exceeded the taper.
+    const ellipticalLifted: FinDesign = {
+      ...defaultFinDesign('side', 'left'),
+      base: 'gbox',
+      cant: 0,
+      minThickness: 0.076,
+      thicknessMid: 0.3568,
+      tipLine: { start: 0.4646464983691334, end: 0.6014981137844102 },
+      outline: splineFromKnots([
+        knot(vec2(7.3025, 0), vec2(7.3025, 0), vec2(6.2718, 2.6992), false),
+        knot(vec2(2.1811, 7.9383), vec2(4.1962, 7.9196), vec2(0.3197, 7.9555), true),
+        knot(vec2(0, 0), vec2(0.0216, 2.547), vec2(0, 0), false),
+      ]),
+      section: {
+        outside: splineFromKnots([
+          knot(vec2(0, 0.01878), vec2(0, 0.01878), vec2(0.00085, 0.03387), false),
+          knot(vec2(0.41096, 0.05754), vec2(0.13439, 0.05795), vec2(0.7128, 0.0571), true),
+          knot(vec2(1, 0), vec2(0.99964, 0.00047), vec2(1, 0), false),
+        ]),
+        inside: splineFromKnots([
+          knot(vec2(0, 0.01878), vec2(0, 0.01878), vec2(0, 0.00591), false),
+          knot(vec2(0.26366, 0.00069), vec2(0.07627, 0.00071), vec2(0.57201, 0.00067), true),
+          knot(vec2(1, 0), vec2(0.64105, 0.02257), vec2(1, 0), false),
+        ]),
+      },
+      tipSection: {
+        outside: splineFromKnots([
+          knot(vec2(0, 0.03317), vec2(0, 0.03317), vec2(0.00091, 0.09666), false),
+          knot(vec2(0.41683, 0.20219), vec2(0.16866, 0.20237), vec2(0.73504, 0.20195), true),
+          knot(vec2(1, 0), vec2(0.98113, 0.03647), vec2(1, 0), false),
+        ]),
+        inside: splineFromKnots([
+          knot(vec2(0, 0.03317), vec2(0, 0.03317), vec2(-0.00036, -0.00013), false),
+          knot(vec2(0.32268, 0.00098), vec2(0.05168, 0.00119), vec2(0.54003, 0.0008), true),
+          knot(vec2(1, 0), vec2(0.75969, 0.02674), vec2(1, 0), false),
+        ]),
+      },
+      taper: splineFromKnots([
+        knot(vec2(0, 0.79616), vec2(0, 0.79616), vec2(0.79642, 0.45187), false),
+        knot(vec2(1, 0.076), vec2(0.999999999, 0.24392), vec2(1, 0.076), false),
+      ]),
+    };
+
+    // Design minimum (0.76 mm): LE converges smoothly into the tip point without protruding
+    // beyond mid-chord or jumping discontinuously at s = 1.
+    const sb = smoothBlade(ellipticalLifted);
+    const [leOut999, leIn999] = sb.offsets(0.999, 0);
+    const [midOut999] = sb.offsets(0.999, 0.5);
+    expect(leOut999).toBeLessThan(midOut999);
+    // Was 0.134 mm (0.0134 cm) before, snapping discontinuously to 0 at s = 1.
+    expect(leIn999).toBeLessThan(0.002);
+    expect(leOut999 - leIn999).toBeCloseTo(0.076, 9);
+
+    // Export minimum (1/16" = 1.5875 mm): taper reaches the minimum before s = 1; the leading
+    // edge tapers smoothly to [1.5875, 0] with no step jump (was 0.053 mm in one step).
+    const sbExport = smoothBlade(ellipticalLifted, undefined, 0.15875);
+    let maxStep = 0;
+    let prev = sbExport.offsets(sbExport.sTip, 0);
+    for (let k = 1; k <= 200; k++) {
+      const s = sbExport.sTip + ((1 - sbExport.sTip) * k) / 200;
+      const cur = sbExport.offsets(s, 0);
+      maxStep = Math.max(maxStep, Math.abs(cur[0] - prev[0]), Math.abs(cur[1] - prev[1]));
+      prev = cur;
+    }
+    expect(maxStep).toBeLessThan(0.0005);
+
+    // Also on raked_tip_corner.fin.json (lifted nose): LE inside offset shrinks cleanly to 0.
+    const raked = smoothBlade(ownerFin('raked_tip_corner.fin.json'));
+    const [rLeOut, rLeIn] = raked.offsets(0.999, 0);
+    const [rMidOut] = raked.offsets(0.999, 0.5);
+    expect(rLeOut).toBeLessThan(rMidOut);
+    // Was 0.299 mm (0.0299 cm) before.
+    expect(rLeIn).toBeLessThan(0.003);
+  });
 });
 
 describe('the smooth blade', () => {

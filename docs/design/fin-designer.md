@@ -748,7 +748,12 @@ it, and so the tip point.
 - Past the tip line the row's thickness and the foil's toward the row's ends are combined as
   the nearer closing, 1/g = 1/f + 1/r − 1 (r the row's thickness against how it would carry
   on from the tip line): multiplied, they closed quadratically near the tip point, a concave
-  neck in an upright cut there (rmtest.json, 145 mm back).
+  neck in an upright cut there (rmtest.json, 145 mm back). The extra thickness
+  `Δt = c·(g − f·r)` is added onto the scaled faces `o·k` and `n·k` in proportion to the
+  tip foil's thickest split rather than multiplying `(o, n)` by `g / f`, so foils with a
+  lifted nose or tail (`o = n ≠ 0` at `f = 0`) still close smoothly to the minimum instead
+  of holding an edge offset and snapping discontinuously where the leading and trailing edges
+  meet.
 - The layouts are kept: one per outline and tip line, and the one closing up at the tip
   point held to 1/400 of the tip edge, so editing a foil rarely solves again. A tip line
   drag solves twice (about 130 ms against 67 ms).

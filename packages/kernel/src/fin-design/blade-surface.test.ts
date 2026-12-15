@@ -154,4 +154,68 @@ describe("the cap under the tip (round 4 testing: a flat on the keel's top edge)
       }
     }
   });
+
+  it('closes a lifted-nose elliptical tip smoothly without an edge step or ringing', () => {
+    const d: FinDesign = {
+      ...defaultFinDesign('side', 'left'),
+      base: 'gbox',
+      cant: 0,
+      minThickness: 0.076,
+      thicknessMid: 0.3568,
+      tipLine: { start: 0.4646464983691334, end: 0.6014981137844102 },
+      outline: splineFromKnots([
+        knot(vec2(7.3025, 0), vec2(7.3025, 0), vec2(6.2718, 2.6992), false),
+        knot(vec2(2.1811, 7.9383), vec2(4.1962, 7.9196), vec2(0.3197, 7.9555), true),
+        knot(vec2(0, 0), vec2(0.0216, 2.547), vec2(0, 0), false),
+      ]),
+      section: {
+        outside: splineFromKnots([
+          knot(vec2(0, 0.01878), vec2(0, 0.01878), vec2(0.00085, 0.03387), false),
+          knot(vec2(0.41096, 0.05754), vec2(0.13439, 0.05795), vec2(0.7128, 0.0571), true),
+          knot(vec2(1, 0), vec2(0.99964, 0.00047), vec2(1, 0), false),
+        ]),
+        inside: splineFromKnots([
+          knot(vec2(0, 0.01878), vec2(0, 0.01878), vec2(0, 0.00591), false),
+          knot(vec2(0.26366, 0.00069), vec2(0.07627, 0.00071), vec2(0.57201, 0.00067), true),
+          knot(vec2(1, 0), vec2(0.64105, 0.02257), vec2(1, 0), false),
+        ]),
+      },
+      tipSection: {
+        outside: splineFromKnots([
+          knot(vec2(0, 0.03317), vec2(0, 0.03317), vec2(0.00091, 0.09666), false),
+          knot(vec2(0.41683, 0.20219), vec2(0.16866, 0.20237), vec2(0.73504, 0.20195), true),
+          knot(vec2(1, 0), vec2(0.98113, 0.03647), vec2(1, 0), false),
+        ]),
+        inside: splineFromKnots([
+          knot(vec2(0, 0.03317), vec2(0, 0.03317), vec2(-0.00036, -0.00013), false),
+          knot(vec2(0.32268, 0.00098), vec2(0.05168, 0.00119), vec2(0.54003, 0.0008), true),
+          knot(vec2(1, 0), vec2(0.75969, 0.02674), vec2(1, 0), false),
+        ]),
+      },
+      taper: splineFromKnots([
+        knot(vec2(0, 0.79616), vec2(0, 0.79616), vec2(0.79642, 0.45187), false),
+        knot(vec2(1, 0.076), vec2(0.999999999, 0.24392), vec2(1, 0.076), false),
+      ]),
+    };
+
+    // Design minimum (0.76 mm): at the top cap, outside face stays convex (mid-chord above LE)
+    // rather than spiking 0.136 mm at the leading-edge corner.
+    const m = fitBladeSurface(d);
+    expect(m.deviation).toBeLessThanOrEqual(BLADE_DEFAULTS.tolerance);
+    const nU = m.surface.ctrl.length - 1;
+    const rTe = m.corners[0]!;
+    const leTop = evalSurface(m.surface, 0, 1);
+    const midTop = evalSurface(m.surface, (0.5 * rTe) / nU, 1);
+    expect(leTop.y).toBeLessThan(midTop.y);
+    expect(leTop.y - 0.076).toBeLessThan(0.003);
+
+    // Export minimum (1.5875 mm): no step/ringing along the leading edge where taper meets
+    // the export minimum (inside face previously rang to -0.0195 mm).
+    const mExport = fitBladeSurface(d, { minThickness: 0.15875 });
+    expect(mExport.deviation).toBeLessThanOrEqual(BLADE_CI_TOLERANCE);
+    const leInsideRow = mExport.corners[2]!;
+    let minY = Infinity;
+    for (const p of mExport.surface.ctrl[leInsideRow]!) minY = Math.min(minY, p.y);
+    expect(minY).toBeGreaterThan(-0.0005);
+  });
 });
