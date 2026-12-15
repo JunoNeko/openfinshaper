@@ -26,6 +26,17 @@ vi.mock('@openshaper/render3d', () => ({
   ),
 }));
 
+vi.mock('./board-fins-stl-loader', () => ({
+  exportBoardWithFins: vi.fn(async () => ({
+    stl: new Uint8Array(84 + 50),
+    unit: 'mm' as const,
+    finCount: 3,
+    triangleCount: 1,
+    watertight: true,
+    warnings: [],
+  })),
+}));
+
 const mm = lengthUnitByKey('mm');
 const ftin = lengthUnitByKey('ftin');
 
@@ -194,13 +205,33 @@ describe('FitFinsOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Redo fin edit' }));
     expect(setupSelect.value).toBe('thruster');
 
-    // Open Export menu and verify both original-format (.s3dx) re-export and diagram actions exist
+    // Open Export menu and verify original-format (.s3dx), CFD STL, and diagram actions exist
     fireEvent.click(screen.getByRole('menuitem', { name: /Export/i }));
     expect(screen.getByRole('menuitem', { name: 'Save updated .s3dx' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: 'Save as OpenShaper (.board)' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Board + fins (.stl)' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: 'Fin position diagram (SVG)' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: 'Print / Save PDF diagram' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: '1:1 tail template (SVG)' })).toBeTruthy();
+
+    // Trigger CFD STL export and verify notice reports watertight mm STL with no plugs
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:mock-stl');
+    URL.revokeObjectURL = vi.fn();
+    try {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Board + fins (.stl)' }));
+      await waitFor(() => {
+        expect(
+          screen.getByText(
+            /Saved twinzer - 6-board-fins\.stl \(mm, watertight manifold, 3 fins, no plugs\)/,
+          ),
+        ).toBeTruthy();
+      });
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+    }
   });
 
   it('launches from the 3D view Fin Fit trigger button in FinApp and closes back cleanly', async () => {

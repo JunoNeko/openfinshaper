@@ -98,6 +98,18 @@ const downloadTextFile = (fileName: string, text: string, mimeType: string): voi
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
+const downloadBinaryFile = (fileName: string, bytes: Uint8Array, mimeType: string): void => {
+  const blob = new Blob([bytes.slice()], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 const diagramUnitFromLengthUnit = (key: LengthUnit['key']): DiagramUnitKey =>
   key === 'mm' || key === 'cm' || key === 'in' || key === 'ftin' ? key : 'mm';
 
@@ -151,6 +163,7 @@ export function FitFinsOverlay({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [exportingStl, setExportingStl] = useState(false);
   const [warnings, setWarnings] = useState<readonly ImportWarning[]>([]);
   const [dragOver, setDragOver] = useState(false);
 
@@ -297,6 +310,35 @@ export function FitFinsOverlay({
     setExportNotice(`Saved ${outName} (1:1 physical mm scale — check 100 mm bar after printing)`);
   };
 
+  const handleExportBoardFinsStl = async () => {
+    if (!board || exportingStl) return;
+    setError(null);
+    setExportingStl(true);
+    setExportNotice('Building watertight board + fins STL…');
+    try {
+      const sourceName = source?.fileName ?? 'board';
+      const stem = sourceName.replace(/\.[^.]+$/, '') || 'board';
+      const { exportBoardWithFins } = await import('./board-fins-stl-loader');
+      const res = await exportBoardWithFins(board, {
+        unit: 'mm',
+        name: stem,
+      });
+      const outName = `${stem}-board-fins.stl`;
+      downloadBinaryFile(outName, res.stl, 'model/stl');
+      const finLabel = res.finCount === 1 ? '1 fin' : `${res.finCount} fins`;
+      const shellLabel = res.watertight ? 'watertight manifold' : 'multi-shell';
+      const tail = res.warnings.length > 0 ? ` — ${res.warnings[0]}` : '';
+      setExportNotice(
+        `Saved ${outName} (${res.unit}, ${shellLabel}, ${finLabel}, no plugs)${tail}`,
+      );
+    } catch (e) {
+      setExportNotice(null);
+      setError(e instanceof Error ? e.message : 'Could not export board + fins STL.');
+    } finally {
+      setExportingStl(false);
+    }
+  };
+
   const originalExportFormat: FitExportFormat =
     source && source.format !== 'sample' ? source.format : 'board';
 
@@ -317,6 +359,17 @@ export function FitFinsOverlay({
           },
         ] as MenuItem[])
       : []),
+    { kind: 'separator' },
+    {
+      kind: 'action',
+      label: exportingStl ? 'Exporting STL…' : 'Board + fins (.stl)',
+      title:
+        'Watertight binary STL (mm) of board and mounted fins for CFD / 3D analysis — no plug or box data',
+      disabled: exportingStl,
+      onSelect: () => {
+        void handleExportBoardFinsStl();
+      },
+    },
     { kind: 'separator' },
     {
       kind: 'action',
