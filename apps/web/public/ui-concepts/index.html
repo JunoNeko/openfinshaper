@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>OpenFinShaper — Visual Direction &amp; UI Concepts</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/ui-concepts/styles.css" />
+  <script src="/ui-concepts/app.js" defer></script>
+</head>
+<body>
+  <div class="page-wrap">
+
+    <header class="page-head">
+      <div class="page-head-copy">
+        <div class="title-row">
+          <h1 class="page-title">OpenFinShaper — Visual Redesign &amp; Anti-Box Concepts</h1>
+          <span class="pill-badge">Interactive Prototype</span>
+        </div>
+        <p class="page-subtitle">
+          Compare 4 visual directions against the current navy/teal/orange layout. Drag Bézier knots &amp; handles in <strong>Profile</strong>, or drag to orbit &amp; slice in <strong>3D</strong>.
+        </p>
+      </div>
+
+      <div class="control-bars">
+        <div class="seg-group" role="group" aria-label="Font preview">
+          <button id="btn-font-noto-pair" type="button" class="seg-btn" data-act="font" data-arg="noto-pair">Noto Sans + Mono</button>
+          <button id="btn-font-noto-all" type="button" class="seg-btn" data-act="font" data-arg="noto-all">Noto Sans (All)</button>
+          <button id="btn-font-instrument" type="button" class="seg-btn" data-act="font" data-arg="instrument">Instrument Sans</button>
+        </div>
+        <div class="seg-group" role="tablist" aria-label="Mockup screen">
+          <button id="btn-screen-profile" type="button" class="seg-btn" data-act="screen" data-arg="profile">Profile Screen (Bézier)</button>
+          <button id="btn-screen-3d" type="button" class="seg-btn" data-act="screen" data-arg="3d">3D Screen</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="theme-selector" class="theme-grid"></div>
+
+    <div id="strategy-bar" class="strategy-bar">
+      <div class="strategy-copy">
+        <div class="strategy-title-row">
+          <span id="strat-title" class="strategy-title"></span>
+          <span id="strat-badge" class="strategy-tag"></span>
+        </div>
+        <p id="strat-desc" class="strategy-desc"></p>
+      </div>
+      <div id="strat-swatches" class="swatch-row"></div>
+    </div>
+
+    <div class="frame-outer">
+      <div id="app-frame" class="mockup-shell"></div>
+    </div>
+
+    <div class="notes-grid">
+      <div class="note-card">
+        <div class="note-title">How nested boxes were eliminated</div>
+        <p id="box-note" class="note-body"></p>
+      </div>
+      <div class="note-card">
+        <div class="note-title">Bézier curve &amp; handle legibility</div>
+        <p id="bezier-note" class="note-body"></p>
+      </div>
+      <div class="note-card">
+        <div class="note-title">Try it directly in the mockup</div>
+        <p class="note-body">
+          In <strong>Profile</strong>: click or drag any knot or tangent dot, toggle <em>Smooth / Corner</em>, or click <em>Reset</em>.
+          In <strong>3D</strong>: drag on the canvas to orbit the fin, toggle <em>Analysis</em> / <em>Zebra</em>, test fin finishes, and slide the section cut.
+        </p>
+      </div>
+    </div>
+
+  </div>
+</body>
+</html>
