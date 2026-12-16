@@ -210,10 +210,10 @@
         tabFill: 'rgba(212,168,83,0.06)',
         sliceLine: '#D4A853',
         cantLine: '#A78BFA',
-        finBase: [204, 166, 94],
-        finSpec: [255, 248, 232],
-        finRim: [235, 206, 148],
-        tab3d: [110, 102, 90],
+        finBase: [134, 208, 178],
+        finSpec: [240, 255, 248],
+        finRim: [198, 242, 224],
+        tab3d: [168, 174, 170],
       },
     },
 
@@ -299,10 +299,46 @@
   function defaultKnots() {
     return [
       { x: 0, y: 0, prevX: 0, prevY: 0, nextX: 10, nextY: 42, continuous: false, locked: true },
-      { x: 42, y: 84, prevX: 20, prevY: 58, nextX: 66, nextY: 112, continuous: true, locked: false },
-      { x: 112, y: 132, prevX: 84, prevY: 130, nextX: 136, nextY: 134, continuous: true, locked: false },
-      { x: 118, y: 74, prevX: 138, prevY: 108, nextX: 104, nextY: 48, continuous: true, locked: false },
-      { x: 128, y: 0, prevX: 114, prevY: 22, nextX: 128, nextY: 0, continuous: false, locked: true },
+      {
+        x: 42,
+        y: 84,
+        prevX: 20,
+        prevY: 58,
+        nextX: 66,
+        nextY: 112,
+        continuous: true,
+        locked: false,
+      },
+      {
+        x: 112,
+        y: 132,
+        prevX: 84,
+        prevY: 130,
+        nextX: 136,
+        nextY: 134,
+        continuous: true,
+        locked: false,
+      },
+      {
+        x: 118,
+        y: 74,
+        prevX: 138,
+        prevY: 108,
+        nextX: 104,
+        nextY: 48,
+        continuous: true,
+        locked: false,
+      },
+      {
+        x: 128,
+        y: 0,
+        prevX: 114,
+        prevY: 22,
+        nextX: 128,
+        nextY: 0,
+        continuous: false,
+        locked: true,
+      },
     ];
   }
 
@@ -820,8 +856,10 @@
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const mt = 1 - t;
-      const x = mt * mt * mt * p0.x + 3 * mt * mt * t * c1.x + 3 * mt * t * t * c2.x + t * t * t * p3.x;
-      const y = mt * mt * mt * p0.y + 3 * mt * mt * t * c1.y + 3 * mt * t * t * c2.y + t * t * t * p3.y;
+      const x =
+        mt * mt * mt * p0.x + 3 * mt * mt * t * c1.x + 3 * mt * t * t * c2.x + t * t * t * p3.x;
+      const y =
+        mt * mt * mt * p0.y + 3 * mt * mt * t * c1.y + 3 * mt * t * t * c2.y + t * t * t * p3.y;
       pts.push({ x, y });
     }
     return pts;
@@ -1379,9 +1417,18 @@
           } else {
             const amb = c.isLight ? 0.42 : 0.3;
             const k = amb + diff * 0.68;
-            const R = Math.min(255, Math.round(fc.base[0] * k + fc.spec[0] * spec + fc.rim[0] * rim));
-            const G = Math.min(255, Math.round(fc.base[1] * k + fc.spec[1] * spec + fc.rim[1] * rim));
-            const B = Math.min(255, Math.round(fc.base[2] * k + fc.spec[2] * spec + fc.rim[2] * rim));
+            const R = Math.min(
+              255,
+              Math.round(fc.base[0] * k + fc.spec[0] * spec + fc.rim[0] * rim),
+            );
+            const G = Math.min(
+              255,
+              Math.round(fc.base[1] * k + fc.spec[1] * spec + fc.rim[1] * rim),
+            );
+            const B = Math.min(
+              255,
+              Math.round(fc.base[2] * k + fc.spec[2] * spec + fc.rim[2] * rim),
+            );
             const alpha = state3d.analysis && state3d.vertical && !state3d.zebra ? 0.62 : 1;
             fill = `rgba(${R},${G},${B},${alpha})`;
           }

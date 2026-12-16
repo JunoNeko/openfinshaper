@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>OpenFinShaper — Basalt &amp; Brass 3D Fin Inspection Modes</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/ui-concepts/basalt-3d.css" />
+    <script src="/ui-concepts/basalt-3d.js" defer></script>
+  </head>
+  <body>
+    <div class="page-wrap">
+      <header class="page-head">
+        <div>
+          <div class="title-row">
+            <h1 class="page-title">Basalt &amp; Brass · 3D Fin Inspection Modes</h1>
+            <span class="pill-badge">Noto Sans + Mono · Live WebGL</span>
+          </div>
+          <p class="page-subtitle">
+            Explore three ways shapers read foil flow by eye on the dark Basalt &amp; Brass
+            workspace — drag to orbit, scroll to zoom, and sweep lights or ply pitch in the property
+            rail.
+          </p>
+        </div>
+        <div class="head-links">
+          <a class="back-link" href="/ui-concepts/">← All UI Concepts</a>
+        </div>
+      </header>
+
+      <div class="mode-strip" role="tablist" aria-label="3D fin inspection modes">
+        <button type="button" class="mode-card is-active" data-mode="g10">
+          <div class="mode-card-top">
+            <span class="mode-card-title">1. G10 Layers</span>
+            <span class="mode-swatch-group">
+              <span class="mode-swatch" style="background: #c5f3e1"></span>
+              <span class="mode-swatch" style="background: #7bc9aa"></span>
+              <span class="mode-swatch" style="background: #468d71"></span>
+            </span>
+          </div>
+          <p class="mode-card-desc">
+            Natural jade-green G10 fiberglass with planar lamination ply contours. Each ring tracks
+            constant foil height, exposing flats or asymmetry immediately.
+          </p>
+        </button>
+
+        <button type="button" class="mode-card" data-mode="translucent">
+          <div class="mode-card-top">
+            <span class="mode-card-title">2. Translucency</span>
+            <span class="mode-swatch-group">
+              <span class="mode-swatch" style="background: #9ef0d0"></span>
+              <span class="mode-swatch" style="background: #dc3b2f"></span>
+              <span class="mode-swatch" style="background: #e89b2c"></span>
+            </span>
+          </div>
+          <p class="mode-card-desc">
+            Backlit optical thickness absorption (like holding a fin up to the sky): thick base
+            &amp; foil core go deep and opaque while thin edges and tip glow bright.
+          </p>
+        </button>
+
+        <button type="button" class="mode-card" data-mode="shadows">
+          <div class="mode-card-top">
+            <span class="mode-card-title">3. Shadows &amp; Highlights</span>
+            <span class="mode-swatch-group">
+              <span class="mode-swatch" style="background: #ebeae6"></span>
+              <span class="mode-swatch" style="background: #bcbab4"></span>
+              <span class="mode-swatch" style="background: #6d6b66"></span>
+            </span>
+          </div>
+          <p class="mode-card-desc">
+            Light-grey matte clay under directional raking studio light. Sweep the lamp angle across
+            the foil to read subtle curvature transitions and roll-off.
+          </p>
+        </button>
+      </div>
+
+      <div class="frame-outer">
+        <div class="app-header">
+          <div class="app-header-left">
+            <div class="brand-mark">
+              <span class="brand-dot"></span>
+              <span class="brand-name">OpenFinShaper</span>
+              <span class="brand-sub mono">Raked Twin · Left</span>
+            </div>
+            <button type="button" class="rail-btn">New fin ▾</button>
+            <button type="button" class="rail-btn">Open</button>
+            <button type="button" class="rail-btn">Save</button>
+            <button type="button" class="rail-btn">Undo</button>
+            <button type="button" class="rail-btn">Redo</button>
+          </div>
+          <div class="app-header-right">
+            <button type="button" class="rail-btn">Flex / Stiffness</button>
+            <button type="button" class="rail-btn">Panel Setup</button>
+            <button type="button" class="rail-btn is-primary">Export ▾</button>
+            <button type="button" class="rail-btn" title="Settings">⚙</button>
+          </div>
+        </div>
+
+        <div class="app-body">
+          <div class="viewport-col">
+            <div class="viewport-host" id="viewport-host">
+              <canvas id="fin-canvas"></canvas>
+
+              <div class="hud-top-left">
+                <div class="hud-pill" role="group" aria-label="Surface display mode">
+                  <span class="hud-label">Display</span>
+                  <button type="button" class="rail-btn is-active" data-mode="g10">
+                    G10 Layers
+                  </button>
+                  <button type="button" class="rail-btn" data-mode="translucent">
+                    Translucency
+                  </button>
+                  <button type="button" class="rail-btn" data-mode="shadows">Shadows</button>
+                </div>
+
+                <div
+                  class="hud-pill"
+                  id="tint-pill"
+                  style="display: none"
+                  role="group"
+                  aria-label="Translucent resin tint"
+                >
+                  <span class="hud-label">Tint</span>
+                  <button type="button" class="rail-btn is-active" data-tint="g10">
+                    <span class="tint-dot" style="background: #7ed6b5"></span>G10 Jade
+                  </button>
+                  <button type="button" class="rail-btn" data-tint="red">
+                    <span class="tint-dot" style="background: #e04438"></span>Red Resin
+                  </button>
+                  <button type="button" class="rail-btn" data-tint="amber">
+                    <span class="tint-dot" style="background: #e89b2c"></span>Amber Volan
+                  </button>
+                </div>
+
+                <div class="hud-pill" role="group" aria-label="Analysis overlays">
+                  <button type="button" class="rail-btn" id="btn-slice" data-toggle="slice">
+                    Section Cut
+                  </button>
+                  <button type="button" class="rail-btn" id="btn-zebra" data-toggle="zebra">
+                    Zebra
+                  </button>
+                  <button type="button" class="rail-btn" data-act="reset-cam">Reset View</button>
+                </div>
+              </div>
+
+              <div class="hud-top-right">
+                <div class="hud-badge">
+                  <span
+                    style="width: 8px; height: 8px; border-radius: 50%; background: var(--brass)"
+                  ></span>
+                  <span id="hud-mode-label">G10 · 0.30 mm plies</span>
+                </div>
+                <div class="hud-badge mono" id="hud-renderer-label">WebGL Smooth Foil</div>
+              </div>
+
+              <div class="hud-bottom">
+                <div class="hud-slice-bar" id="slice-bar" style="display: none">
+                  <span
+                    style="
+                      font-size: 11px;
+                      font-weight: 600;
+                      color: var(--muted);
+                      white-space: nowrap;
+                    "
+                    >Section cut</span
+                  >
+                  <input
+                    type="range"
+                    class="basalt-range"
+                    id="slice-slider"
+                    min="8"
+                    max="92"
+                    value="44"
+                  />
+                  <span
+                    class="mono"
+                    id="slice-readout"
+                    style="font-size: 11.5px; color: var(--text); white-space: nowrap"
+                    >56 mm back · 9.2 mm thick</span
+                  >
+                </div>
+                <div class="hud-hint" id="orbit-hint">Drag to orbit · Scroll to zoom</div>
+              </div>
+            </div>
+          </div>
+
+          <aside class="prop-rail">
+            <div>
+              <h2 class="rail-section-title" id="rail-mode-heading">G10 Layers</h2>
+              <div id="mode-controls"></div>
+            </div>
+
+            <div class="mode-explainer" id="mode-explainer"></div>
+
+            <div class="rail-divider"></div>
+
+            <div>
+              <h2 class="rail-section-title">Fin &amp; Camera</h2>
+              <div class="kv-row">
+                <span class="kv-label">Outline</span>
+                <div class="seg-bar">
+                  <button type="button" class="rail-btn is-active" data-shape="raked">Raked</button>
+                  <button type="button" class="rail-btn" data-shape="elliptical">Elliptical</button>
+                </div>
+              </div>
+              <div class="kv-row">
+                <span class="kv-label">Foil</span>
+                <div class="seg-bar">
+                  <button type="button" class="rail-btn is-active" data-foil="flat">
+                    Flat inside
+                  </button>
+                  <button type="button" class="rail-btn" data-foil="double">50 / 50</button>
+                </div>
+              </div>
+              <div class="kv-row">
+                <span class="kv-label">Camera</span>
+                <div class="seg-bar">
+                  <button type="button" class="rail-btn is-active" data-cam="threeQuarter">
+                    3/4
+                  </button>
+                  <button type="button" class="rail-btn" data-cam="side">Side</button>
+                  <button type="button" class="rail-btn" data-cam="edge">Edge</button>
+                  <button type="button" class="rail-btn" data-cam="top">Top</button>
+                </div>
+              </div>
+              <div class="slider-row">
+                <div class="slider-head">
+                  <span class="kv-label">Cant</span>
+                  <span class="mono kv-val" id="cant-val">6.0°</span>
+                </div>
+                <input
+                  type="range"
+                  class="basalt-range"
+                  id="cant-slider"
+                  min="0"
+                  max="12"
+                  step="0.5"
+                  value="6"
+                />
+              </div>
+            </div>
+
+            <div class="rail-divider"></div>
+
+            <div class="mini-views">
+              <h2 class="rail-section-title" style="margin-bottom: 2px">Linked Views</h2>
+              <div class="mini-card">
+                <div class="mini-card-head">
+                  <span class="mini-card-title">Foil Section</span>
+                  <span class="mini-card-sub mono" id="mini-foil-sub">Flat inside · 8.6 mm</span>
+                </div>
+                <canvas class="mini-canvas" id="mini-foil" width="240" height="56"></canvas>
+              </div>
+              <div class="mini-card">
+                <div class="mini-card-head">
+                  <span class="mini-card-title">Thickness Taper</span>
+                  <span class="mini-card-sub mono">8.6 → 1.2 mm</span>
+                </div>
+                <canvas class="mini-canvas" id="mini-taper" width="240" height="56"></canvas>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <footer class="app-footer">
+          <div class="footer-metrics">
+            <span style="color: var(--muted)">Side fin · Futures (112 × 19 mm)</span>
+            <span class="mono"><span class="label">Base</span> 126 mm</span>
+            <span class="mono"><span class="label">Depth</span> 134 mm</span>
+            <span class="mono"><span class="label">Area</span> 109.4 cm²</span>
+            <span class="mono"><span class="label">Max foil</span> 8.6 mm</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px">
+            <span
+              style="width: 7px; height: 7px; border-radius: 50%; background: var(--lavender)"
+            ></span>
+            <span style="color: var(--muted)">Basalt &amp; Brass · Noto Sans</span>
+          </div>
+        </footer>
+      </div>
+    </div>
+  </body>
+</html>
