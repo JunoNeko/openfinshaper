@@ -144,8 +144,22 @@
                     Light: Follow
                   </button>
                   <button type="button" class="rail-btn" id="btn-slice" data-toggle="slice">
-                    Section Cut
+                    Analysis
                   </button>
+                  <span id="analysis-axes" class="analysis-axes" style="display: none">
+                    <span class="analysis-sep" aria-hidden="true"></span>
+                    <button
+                      type="button"
+                      class="rail-btn is-active"
+                      id="btn-slice-v"
+                      data-toggle="sliceV"
+                    >
+                      Vertical
+                    </button>
+                    <button type="button" class="rail-btn" id="btn-slice-h" data-toggle="sliceH">
+                      Horizontal
+                    </button>
+                  </span>
                   <button type="button" class="rail-btn" id="btn-zebra" data-toggle="zebra">
                     Zebra
                   </button>
@@ -163,31 +177,40 @@
                 <div class="hud-badge mono" id="hud-renderer-label">WebGL Smooth Foil</div>
               </div>
 
+              <div class="hud-right-slider" id="hslice-rail" style="display: none">
+                <input
+                  type="range"
+                  class="basalt-range basalt-range-v"
+                  id="hslice-slider"
+                  min="4"
+                  max="96"
+                  value="42"
+                  aria-label="Horizontal section cut height"
+                />
+              </div>
+
               <div class="hud-bottom">
                 <div class="hud-slice-bar" id="slice-bar" style="display: none">
-                  <span
-                    style="
-                      font-size: 11px;
-                      font-weight: 600;
-                      color: var(--muted);
-                      white-space: nowrap;
-                    "
-                    >Section cut</span
-                  >
-                  <input
-                    type="range"
-                    class="basalt-range"
-                    id="slice-slider"
-                    min="8"
-                    max="92"
-                    value="44"
-                  />
-                  <span
-                    class="mono"
-                    id="slice-readout"
-                    style="font-size: 11.5px; color: var(--text); white-space: nowrap"
-                    >56 mm back · 9.2 mm thick</span
-                  >
+                  <div class="slice-row" id="vslice-row">
+                    <span class="slice-tag">Vertical</span>
+                    <input
+                      type="range"
+                      class="basalt-range"
+                      id="slice-slider"
+                      min="2"
+                      max="98"
+                      value="44"
+                      aria-label="Vertical section cut position"
+                    />
+                  </div>
+                  <div class="slice-readouts">
+                    <span class="cut-swatch" id="cut-swatch" aria-hidden="true"></span>
+                    <span class="mono slice-readout-text" id="slice-readout">
+                      56 mm back · 116 mm high · 8.4 mm thick
+                    </span>
+                    <span class="mono slice-readout-text" id="hslice-readout" style="display: none">
+                    </span>
+                  </div>
                 </div>
                 <div class="hud-hint" id="orbit-hint">Drag to orbit · Scroll to zoom</div>
               </div>

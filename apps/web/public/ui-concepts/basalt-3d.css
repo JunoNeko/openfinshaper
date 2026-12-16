@@ -399,6 +399,37 @@ button {
   font-weight: 500;
 }
 
+.analysis-axes {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.analysis-sep {
+  width: 1px;
+  height: 15px;
+  margin: 0 3px;
+  background: rgba(245, 239, 230, 0.14);
+}
+
+.hud-right-slider {
+  position: absolute;
+  top: 72px;
+  right: 14px;
+  bottom: 84px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 4px;
+  border-radius: 10px;
+  background: rgba(25, 24, 22, 0.8);
+  backdrop-filter: blur(12px);
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1px rgba(245, 239, 230, 0.08);
+}
+
 .hud-bottom {
   position: absolute;
   bottom: 12px;
@@ -416,15 +447,51 @@ button {
   pointer-events: auto;
   flex: 1;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 7px 12px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
   border-radius: 10px;
   background: rgba(25, 24, 22, 0.86);
   backdrop-filter: blur(12px);
   box-shadow:
     0 6px 20px rgba(0, 0, 0, 0.4),
     inset 0 0 0 1px rgba(245, 239, 230, 0.08);
+}
+
+.slice-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.slice-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.slice-readouts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.cut-swatch {
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  background: #ff5e42;
+}
+
+.slice-readout-text {
+  font-size: 11.5px;
+  color: var(--text);
+  white-space: nowrap;
 }
 
 .hud-hint {
@@ -549,6 +616,28 @@ input[type='range'].basalt-range::-moz-range-thumb {
   background: var(--brass);
   border: 2px solid var(--canvas);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+input[type='range'].basalt-range-v {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 20px;
+  height: 100%;
+}
+
+input[type='range'].basalt-range-v::-webkit-slider-runnable-track {
+  width: 3px;
+  height: 100%;
+}
+
+input[type='range'].basalt-range-v::-moz-range-track {
+  width: 3px;
+  height: 100%;
+}
+
+input[type='range'].basalt-range-v::-webkit-slider-thumb {
+  margin-top: 0;
+  margin-left: -5px;
 }
 
 .mini-views {

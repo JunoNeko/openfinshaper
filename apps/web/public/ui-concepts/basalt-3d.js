@@ -37,7 +37,10 @@
     pitch: 0.2,
     zoom: 1.0,
     slice: false,
+    sliceV: true,
+    sliceH: false,
     sliceFrac: 0.44,
+    sliceHFrac: 0.42,
     zebra: false,
     dragging: false,
     lastX: 0,
@@ -406,6 +409,19 @@
       0,
     );
 
+    let bladeMinX = Infinity;
+    let bladeMaxX = -Infinity;
+    let bladeMinY = Infinity;
+    let bladeMaxY = -Infinity;
+    for (const row of outerGrid) {
+      for (const p of row) {
+        if (p.x < bladeMinX) bladeMinX = p.x;
+        if (p.x > bladeMaxX) bladeMaxX = p.x;
+        if (p.y < bladeMinY) bladeMinY = p.y;
+        if (p.y > bladeMaxY) bladeMaxY = p.y;
+      }
+    }
+
     return {
       verts: new Float32Array(verts),
       indices: new Uint16Array(indices),
@@ -416,7 +432,90 @@
       maxY,
       baseMin,
       baseMax,
+      bladeMinX,
+      bladeMaxX,
+      bladeMinY,
+      bladeMaxY,
     };
+  }
+
+  // Exact triangle-plane intersection returning 3D line segments + blade cross-section metrics
+  function sliceFinMesh(mesh, axis, planeVal) {
+    const verts = mesh.verts;
+    const indices = mesh.indices;
+    const stride = 11;
+    const segs = [];
+    let minSpan = Infinity;
+    let maxSpan = -Infinity;
+    let minBz = Infinity;
+    let maxBz = -Infinity;
+    const spanAxis = axis === 0 ? 1 : 0;
+
+    for (let t = 0; t < indices.length; t += 3) {
+      const o0 = indices[t] * stride;
+      const o1 = indices[t + 1] * stride;
+      const o2 = indices[t + 2] * stride;
+
+      const d0 = verts[o0 + axis] - planeVal;
+      const d1 = verts[o1 + axis] - planeVal;
+      const d2 = verts[o2 + axis] - planeVal;
+
+      const s0 = d0 >= 0 ? 1 : 0;
+      const s1 = d1 >= 0 ? 1 : 0;
+      const s2 = d2 >= 0 ? 1 : 0;
+      if (s0 === s1 && s1 === s2) continue;
+
+      const isBlade = verts[o0 + 10] < 0.5;
+      const hits = [];
+      const edges = [
+        [o0, d0, s0, o1, d1, s1],
+        [o1, d1, s1, o2, d2, s2],
+        [o2, d2, s2, o0, d0, s0],
+      ];
+      for (let e = 0; e < 3; e++) {
+        const [oa, da, sa, ob, db, sb] = edges[e];
+        if (sa === sb) continue;
+        const f = da / (da - db);
+        const px = verts[oa] + f * (verts[ob] - verts[oa]);
+        const py = verts[oa + 1] + f * (verts[ob + 1] - verts[oa + 1]);
+        const pz = verts[oa + 2] + f * (verts[ob + 2] - verts[oa + 2]);
+        hits.push(px, py, pz);
+        if (isBlade) {
+          const sv = spanAxis === 1 ? py : px;
+          const bz = verts[oa + 7] + f * (verts[ob + 7] - verts[oa + 7]);
+          if (sv < minSpan) minSpan = sv;
+          if (sv > maxSpan) maxSpan = sv;
+          if (bz < minBz) minBz = bz;
+          if (bz > maxBz) maxBz = bz;
+        }
+      }
+      if (hits.length === 6) {
+        segs.push(hits[0], hits[1], hits[2], hits[3], hits[4], hits[5]);
+      }
+    }
+
+    const measure =
+      Number.isFinite(minSpan) && Number.isFinite(minBz)
+        ? { length: maxSpan - minSpan, thickness: maxBz - minBz }
+        : null;
+    return { positions: new Float32Array(segs), measure };
+  }
+
+  // High-contrast thin section-cut outline color tailored to the active display mode & tint
+  function cutColorForView() {
+    if (state.zebra) {
+      return { hex: '#FF3B6B', rgb: [1.0, 0.23, 0.42] };
+    }
+    if (state.mode === 'g10') {
+      return { hex: '#FF5E42', rgb: [1.0, 0.37, 0.26] };
+    }
+    if (state.mode === 'translucent') {
+      if (state.tint === 'red') return { hex: '#00C8E8', rgb: [0.0, 0.78, 0.91] };
+      if (state.tint === 'amber') return { hex: '#2563EB', rgb: [0.15, 0.39, 0.92] };
+      return { hex: '#E03A2E', rgb: [0.88, 0.23, 0.18] };
+    }
+    // Shadows & Highlights (light-grey matte clay on dark basalt)
+    return { hex: '#22D3EE', rgb: [0.13, 0.83, 0.93] };
   }
 
   // --- Minimal 4x4 Matrix Math ---
@@ -593,8 +692,7 @@
     uniform vec3 uStudioFill;
     uniform float uRaking;
     uniform float uZebra;
-    uniform float uSliceOn;
-    uniform float uSliceX;
+    uniform float uAlpha;
 
     // Subtle 45-degree E-glass fiberglass cloth weave in physical mm
     float glassWeave(vec2 mm) {
@@ -629,7 +727,8 @@
         float stripes = sin((R.y * 10.5 + R.z * 6.5 + R.x * 3.0) * 3.14159);
         float band = smoothstep(-0.08, 0.08, stripes);
         vec3 zCol = mix(vec3(0.09, 0.09, 0.085), vec3(0.95, 0.93, 0.89), band);
-        gl_FragColor = vec4(zCol, 1.0);
+        float zAlpha = uAlpha < 0.99 ? clamp(uAlpha + fresnel * 0.16, 0.0, 0.8) : 1.0;
+        gl_FragColor = vec4(zCol, zAlpha);
         return;
       }
 
@@ -650,7 +749,8 @@
           float hole = tabHoleMask(vUv);
           col = mix(vec3(0.09, 0.085, 0.08), col, hole);
         }
-        gl_FragColor = vec4(col, 1.0);
+        float tAlpha = uAlpha < 0.99 ? clamp(uAlpha * 1.08, 0.0, 0.75) : 1.0;
+        gl_FragColor = vec4(col, tAlpha);
         return;
       }
 
@@ -762,19 +862,28 @@
             + vec3(0.98, 0.97, 0.95) * (matteSpec + fresnel * 0.10);
       }
 
-      // Section cut highlight line right on the blade when Section Cut is active
-      if (uSliceOn > 0.5) {
-        float distCut = abs(vPos.x - uSliceX);
-        float line = 1.0 - smoothstep(0.45, 1.05, distCut);
-        // Dim one side slightly so the cut cross-section reads like an inspection slice
-        if (vPos.x > uSliceX) col *= 0.82;
-        col = mix(col, vec3(0.96, 0.25, 0.37), line * 0.92);
-      }
-
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      float outAlpha = uAlpha < 0.99 ? clamp(uAlpha + fresnel * 0.22, 0.0, 0.78) : 1.0;
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), outAlpha);
     }
   `;
   }
+
+  const CUT_VS = `
+    attribute vec3 aPos;
+    uniform mat4 uViewProj;
+    void main() {
+      gl_Position = uViewProj * vec4(aPos, 1.0);
+    }
+  `;
+
+  const CUT_FS = `
+    precision mediump float;
+    uniform vec3 uColor;
+    uniform float uAlpha;
+    void main() {
+      gl_FragColor = vec4(uColor, uAlpha);
+    }
+  `;
 
   // --- WebGL Setup ---
   const canvas = document.getElementById('fin-canvas');
@@ -784,9 +893,11 @@
 
   let bgProg = null;
   let finProg = null;
+  let cutProg = null;
   let bgBuf = null;
   let finVbo = null;
   let finIbo = null;
+  let cutVbo = null;
   let finMesh = null;
 
   function compileShader(type, src) {
@@ -818,6 +929,7 @@
     const hasDeriv = Boolean(gl.getExtension('OES_standard_derivatives'));
     bgProg = createProgram(BG_VS, BG_FS);
     finProg = createProgram(FIN_VS, buildFinFragmentShader(hasDeriv));
+    cutProg = createProgram(CUT_VS, CUT_FS);
 
     bgBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, bgBuf);
@@ -829,6 +941,7 @@
 
     finVbo = gl.createBuffer();
     finIbo = gl.createBuffer();
+    cutVbo = gl.createBuffer();
     uploadFinMesh();
   }
 
@@ -874,6 +987,7 @@
     gl.uniform1f(gl.getUniformLocation(bgProg, 'uBacklight'), state.backlight);
     gl.uniform1f(gl.getUniformLocation(bgProg, 'uAspect'), aspect);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.disableVertexAttribArray(bgPos);
 
     // 2. 3D Fin mesh
     gl.enable(gl.DEPTH_TEST);
@@ -945,51 +1059,138 @@
     gl.uniform1f(gl.getUniformLocation(finProg, 'uRaking'), state.lightRaking ? 1.0 : 0.25);
     gl.uniform1f(gl.getUniformLocation(finProg, 'uZebra'), state.zebra ? 1.0 : 0.0);
 
-    const sliceX = -60 + state.sliceFrac * 124;
-    gl.uniform1f(gl.getUniformLocation(finProg, 'uSliceOn'), state.slice ? 1.0 : 0.0);
-    gl.uniform1f(gl.getUniformLocation(finProg, 'uSliceX'), sliceX);
-
     gl.bindBuffer(gl.ARRAY_BUFFER, finVbo);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, finIbo);
     const stride = 11 * 4;
-    const bindAttr = (name, size, offsetFloats) => {
-      const loc = gl.getAttribLocation(finProg, name);
-      if (loc < 0) return;
+    const finAttrNames = ['aPos', 'aNorm', 'aThick', 'aBladeZ', 'aUv', 'aPart'];
+    const finAttrSpecs = [
+      [3, 0],
+      [3, 3],
+      [1, 6],
+      [1, 7],
+      [2, 8],
+      [1, 10],
+    ];
+    const finAttrLocs = [];
+    for (let i = 0; i < finAttrNames.length; i++) {
+      const loc = gl.getAttribLocation(finProg, finAttrNames[i]);
+      if (loc < 0) continue;
+      finAttrLocs.push(loc);
       gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, offsetFloats * 4);
-    };
-    bindAttr('aPos', 3, 0);
-    bindAttr('aNorm', 3, 3);
-    bindAttr('aThick', 1, 6);
-    bindAttr('aBladeZ', 1, 7);
-    bindAttr('aUv', 2, 8);
-    bindAttr('aPart', 1, 10);
+      gl.vertexAttribPointer(
+        loc,
+        finAttrSpecs[i][0],
+        gl.FLOAT,
+        false,
+        stride,
+        finAttrSpecs[i][1] * 4,
+      );
+    }
 
-    gl.drawElements(gl.TRIANGLES, finMesh.indices.length, gl.UNSIGNED_SHORT, 0);
-    updateSliceReadout(sliceX);
+    const alphaLoc = gl.getUniformLocation(finProg, 'uAlpha');
+    if (state.slice) {
+      // Analysis / section cut mode: ghosted see-through blade (no section cut plane quad)
+      const baseAlpha = state.zebra ? 0.45 : state.mode === 'translucent' ? 0.34 : 0.3;
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.enable(gl.CULL_FACE);
+
+      // Two-pass back-then-front draw for clean transparent silhouette without self-overlap
+      gl.cullFace(gl.FRONT);
+      gl.uniform1f(alphaLoc, baseAlpha * 0.72);
+      gl.drawElements(gl.TRIANGLES, finMesh.indices.length, gl.UNSIGNED_SHORT, 0);
+
+      gl.cullFace(gl.BACK);
+      gl.uniform1f(alphaLoc, baseAlpha);
+      gl.drawElements(gl.TRIANGLES, finMesh.indices.length, gl.UNSIGNED_SHORT, 0);
+
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(true);
+    } else {
+      gl.disable(gl.BLEND);
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(true);
+      gl.uniform1f(alphaLoc, 1.0);
+      gl.drawElements(gl.TRIANGLES, finMesh.indices.length, gl.UNSIGNED_SHORT, 0);
+    }
+
+    for (const loc of finAttrLocs) {
+      gl.disableVertexAttribArray(loc);
+    }
+
+    // 3. Thin high-contrast 3D section cut outline(s) drawn directly over the translucent fin
+    if (state.slice) {
+      const inset = 0.35;
+      const sliceX =
+        finMesh.bladeMinX +
+        inset +
+        state.sliceFrac * (finMesh.bladeMaxX - finMesh.bladeMinX - inset * 2);
+      const sliceY =
+        finMesh.bladeMinY +
+        inset +
+        state.sliceHFrac * (finMesh.bladeMaxY - finMesh.bladeMinY - inset * 2);
+
+      const vCut = state.sliceV ? sliceFinMesh(finMesh, 0, sliceX) : null;
+      const hCut = state.sliceH ? sliceFinMesh(finMesh, 1, sliceY) : null;
+      const cutColor = cutColorForView();
+
+      const drawCutLines = (positions) => {
+        if (!positions || positions.length === 0) return;
+        gl.useProgram(cutProg);
+        gl.uniformMatrix4fv(gl.getUniformLocation(cutProg, 'uViewProj'), false, viewProj);
+        gl.uniform3fv(gl.getUniformLocation(cutProg, 'uColor'), cutColor.rgb);
+        gl.uniform1f(gl.getUniformLocation(cutProg, 'uAlpha'), 0.96);
+        gl.bindBuffer(gl.ARRAY_BUFFER, cutVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
+        const posLoc = gl.getAttribLocation(cutProg, 'aPos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 3, gl.FLOAT, false, 0, 0);
+        gl.disable(gl.DEPTH_TEST);
+        gl.lineWidth(1);
+        gl.drawArrays(gl.LINES, 0, positions.length / 3);
+        gl.disableVertexAttribArray(posLoc);
+        gl.enable(gl.DEPTH_TEST);
+      };
+
+      if (vCut) drawCutLines(vCut.positions);
+      if (hCut) drawCutLines(hCut.positions);
+      gl.disable(gl.BLEND);
+
+      updateSliceReadout(sliceX, vCut, sliceY, hCut, cutColor);
+    }
   }
 
-  function updateSliceReadout(sliceX) {
+  function updateSliceReadout(sliceX, vCut, sliceY, hCut, cutColor) {
     if (!state.slice || !finMesh) return;
-    const ro = document.getElementById('slice-readout');
-    if (!ro) return;
-    const distMm = Math.round(sliceX + finMesh.cx);
-    let maxT = 0;
-    let maxH = 0;
-    for (const row of finMesh.outerGrid) {
-      const x0 = row[0].x;
-      const x1 = row[row.length - 1].x;
-      if (sliceX >= x0 && sliceX <= x1) {
-        const u = (sliceX - x0) / Math.max(0.01, x1 - x0);
-        const idx = Math.min(row.length - 1, Math.round(u * (row.length - 1)));
-        maxT = Math.max(maxT, row[idx].thick);
-        maxH = Math.max(maxH, row[idx].uvy);
+    const swatch = document.getElementById('cut-swatch');
+    if (swatch) swatch.style.background = cutColor.hex;
+
+    const vRo = document.getElementById('slice-readout');
+    if (vRo) {
+      if (state.sliceV && vCut) {
+        vRo.style.display = 'inline';
+        const distMm = Math.round(sliceX + finMesh.cx - finMesh.baseMin);
+        vRo.textContent = vCut.measure
+          ? `V: ${distMm} mm back · ${Math.round(vCut.measure.length)} mm high · ${vCut.measure.thickness.toFixed(1)} mm thick`
+          : `V: ${distMm} mm back · clear of blade`;
+      } else {
+        vRo.style.display = 'none';
       }
     }
-    ro.textContent =
-      maxH > 0
-        ? `${distMm} mm back · ${Math.round(maxH)} mm high · ${maxT.toFixed(1)} mm thick`
-        : `${distMm} mm back · clear of blade`;
+
+    const hRo = document.getElementById('hslice-readout');
+    if (hRo) {
+      if (state.sliceH && hCut) {
+        hRo.style.display = 'inline';
+        const upMm = Math.round(sliceY + finMesh.cy);
+        hRo.textContent = hCut.measure
+          ? `H: ${upMm} mm up · chord ${Math.round(hCut.measure.length)} mm · ${hCut.measure.thickness.toFixed(1)} mm thick`
+          : `H: ${upMm} mm up · above tip`;
+      } else {
+        hRo.style.display = 'none';
+      }
+    }
   }
 
   // --- Mini 2D Linked Views ---
@@ -1210,8 +1411,21 @@
     }
     document.getElementById('btn-slice').classList.toggle('is-active', state.slice);
     document.getElementById('btn-zebra').classList.toggle('is-active', state.zebra);
-    document.getElementById('slice-bar').style.display = state.slice ? 'flex' : 'none';
-    document.getElementById('orbit-hint').style.display = state.slice ? 'none' : 'block';
+    const axesEl = document.getElementById('analysis-axes');
+    if (axesEl) axesEl.style.display = state.slice ? 'inline-flex' : 'none';
+    const btnV = document.getElementById('btn-slice-v');
+    if (btnV) btnV.classList.toggle('is-active', state.sliceV);
+    const btnH = document.getElementById('btn-slice-h');
+    if (btnH) btnH.classList.toggle('is-active', state.sliceH);
+    const hasCut = state.slice && (state.sliceV || state.sliceH);
+    document.getElementById('slice-bar').style.display = hasCut ? 'flex' : 'none';
+    const vRow = document.getElementById('vslice-row');
+    if (vRow) vRow.style.display = state.slice && state.sliceV ? 'flex' : 'none';
+    const hRail = document.getElementById('hslice-rail');
+    if (hRail) hRail.style.display = state.slice && state.sliceH ? 'flex' : 'none';
+    document.getElementById('orbit-hint').style.display = hasCut ? 'none' : 'block';
+    const swatch = document.getElementById('cut-swatch');
+    if (swatch) swatch.style.background = cutColorForView().hex;
   }
 
   // --- Event Listeners (CSP-safe delegation) ---
@@ -1285,6 +1499,9 @@
     if (togBtn) {
       const key = togBtn.getAttribute('data-toggle');
       state[key] = !state[key];
+      if (key === 'slice' && state.slice && !state.sliceV && !state.sliceH) {
+        state.sliceV = true;
+      }
       renderModeControls();
       render();
       return;
@@ -1309,6 +1526,11 @@
 
   document.getElementById('slice-slider').addEventListener('input', (e) => {
     state.sliceFrac = Number(e.target.value) / 100;
+    render();
+  });
+
+  document.getElementById('hslice-slider').addEventListener('input', (e) => {
+    state.sliceHFrac = Number(e.target.value) / 100;
     render();
   });
 
