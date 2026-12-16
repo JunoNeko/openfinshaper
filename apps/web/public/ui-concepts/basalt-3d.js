@@ -41,6 +41,7 @@
     sliceH: false,
     sliceFrac: 0.44,
     sliceHFrac: 0.42,
+    cutLinePt: 2, // 1 | 2 | 3 | 4 pt section cut outline width
     zebra: false,
     dragging: false,
     lastX: 0,
@@ -868,22 +869,85 @@
   `;
   }
 
+  // Screen-space extruded anti-aliased stroke shader (WebGL gl.lineWidth is clamped to 1px on macOS/ANGLE)
   const CUT_VS = `
-    attribute vec3 aPos;
+    attribute vec3 aPosA;
+    attribute vec3 aPosB;
+    attribute float aEnd;
+    attribute float aSide;
     uniform mat4 uViewProj;
+    uniform vec2 uViewport;
+    uniform float uWidthPx;
+    varying float vDistPx;
     void main() {
-      gl_Position = uViewProj * vec4(aPos, 1.0);
+      vec4 clipA = uViewProj * vec4(aPosA, 1.0);
+      vec4 clipB = uViewProj * vec4(aPosB, 1.0);
+      vec2 ndcA = clipA.xy / max(0.0001, clipA.w);
+      vec2 ndcB = clipB.xy / max(0.0001, clipB.w);
+      vec2 screenA = ndcA * uViewport * 0.5;
+      vec2 screenB = ndcB * uViewport * 0.5;
+      vec2 dir = screenB - screenA;
+      float len = length(dir);
+      vec2 t = len > 1e-4 ? dir / len : vec2(1.0, 0.0);
+      vec2 n = vec2(-t.y, t.x);
+
+      vec4 clip = mix(clipA, clipB, aEnd);
+      float capSign = aEnd * 2.0 - 1.0;
+      float halfW = uWidthPx * 0.5 + 0.75;
+      vec2 offsetPx = n * (aSide * halfW) + t * (capSign * uWidthPx * 0.35);
+      clip.xy += (offsetPx * 2.0 / uViewport) * clip.w;
+      vDistPx = aSide * halfW;
+      gl_Position = clip;
     }
   `;
 
   const CUT_FS = `
     precision mediump float;
     uniform vec3 uColor;
-    uniform float uAlpha;
+    uniform float uHalfW;
+    varying float vDistPx;
     void main() {
-      gl_FragColor = vec4(uColor, uAlpha);
+      float d = abs(vDistPx);
+      float cov = 1.0 - smoothstep(max(0.0, uHalfW - 0.65), uHalfW + 0.65, d);
+      if (cov <= 0.01) discard;
+      gl_FragColor = vec4(uColor, cov);
     }
   `;
+
+  function buildCutLineQuads(segPositions) {
+    const segCount = Math.floor(segPositions.length / 6);
+    // 6 vertices (2 triangles) per segment, 8 floats per vertex: posA(3), posB(3), end(1), side(1)
+    const out = new Float32Array(segCount * 6 * 8);
+    let o = 0;
+    for (let i = 0; i < segCount; i++) {
+      const s = i * 6;
+      const ax = segPositions[s];
+      const ay = segPositions[s + 1];
+      const az = segPositions[s + 2];
+      const bx = segPositions[s + 3];
+      const by = segPositions[s + 4];
+      const bz = segPositions[s + 5];
+      const corners = [
+        [0, -1],
+        [1, -1],
+        [1, 1],
+        [0, -1],
+        [1, 1],
+        [0, 1],
+      ];
+      for (let c = 0; c < 6; c++) {
+        out[o++] = ax;
+        out[o++] = ay;
+        out[o++] = az;
+        out[o++] = bx;
+        out[o++] = by;
+        out[o++] = bz;
+        out[o++] = corners[c][0];
+        out[o++] = corners[c][1];
+      }
+    }
+    return out;
+  }
 
   // --- WebGL Setup ---
   const canvas = document.getElementById('fin-canvas');
@@ -1135,21 +1199,49 @@
       const hCut = state.sliceH ? sliceFinMesh(finMesh, 1, sliceY) : null;
       const cutColor = cutColorForView();
 
+      const dpr = canvas.width / Math.max(1, canvas.clientWidth);
+      const widthPx = state.cutLinePt * (4 / 3) * dpr;
+
       const drawCutLines = (positions) => {
         if (!positions || positions.length === 0) return;
+        const quadVerts = buildCutLineQuads(positions);
+        if (quadVerts.length === 0) return;
         gl.useProgram(cutProg);
         gl.uniformMatrix4fv(gl.getUniformLocation(cutProg, 'uViewProj'), false, viewProj);
+        gl.uniform2f(gl.getUniformLocation(cutProg, 'uViewport'), w, h);
+        gl.uniform1f(gl.getUniformLocation(cutProg, 'uWidthPx'), widthPx);
+        gl.uniform1f(gl.getUniformLocation(cutProg, 'uHalfW'), widthPx * 0.5);
         gl.uniform3fv(gl.getUniformLocation(cutProg, 'uColor'), cutColor.rgb);
-        gl.uniform1f(gl.getUniformLocation(cutProg, 'uAlpha'), 0.96);
+
         gl.bindBuffer(gl.ARRAY_BUFFER, cutVbo);
-        gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
-        const posLoc = gl.getAttribLocation(cutProg, 'aPos');
-        gl.enableVertexAttribArray(posLoc);
-        gl.vertexAttribPointer(posLoc, 3, gl.FLOAT, false, 0, 0);
+        gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.DYNAMIC_DRAW);
+        const cutStride = 8 * 4;
+        const cutSpecs = [
+          ['aPosA', 3, 0],
+          ['aPosB', 3, 3],
+          ['aEnd', 1, 6],
+          ['aSide', 1, 7],
+        ];
+        const cutLocs = [];
+        for (let i = 0; i < cutSpecs.length; i++) {
+          const loc = gl.getAttribLocation(cutProg, cutSpecs[i][0]);
+          if (loc < 0) continue;
+          cutLocs.push(loc);
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(
+            loc,
+            cutSpecs[i][1],
+            gl.FLOAT,
+            false,
+            cutStride,
+            cutSpecs[i][2] * 4,
+          );
+        }
         gl.disable(gl.DEPTH_TEST);
-        gl.lineWidth(1);
-        gl.drawArrays(gl.LINES, 0, positions.length / 3);
-        gl.disableVertexAttribArray(posLoc);
+        gl.drawArrays(gl.TRIANGLES, 0, quadVerts.length / 8);
+        for (const loc of cutLocs) {
+          gl.disableVertexAttribArray(loc);
+        }
         gl.enable(gl.DEPTH_TEST);
       };
 
@@ -1425,7 +1517,13 @@
     if (hRail) hRail.style.display = state.slice && state.sliceH ? 'flex' : 'none';
     document.getElementById('orbit-hint').style.display = hasCut ? 'none' : 'block';
     const swatch = document.getElementById('cut-swatch');
-    if (swatch) swatch.style.background = cutColorForView().hex;
+    if (swatch) {
+      swatch.style.background = cutColorForView().hex;
+      swatch.style.height = `${Math.max(1, Math.round(state.cutLinePt * 1.25))}px`;
+    }
+    document.querySelectorAll('[data-cut-pt]').forEach((el) => {
+      el.classList.toggle('is-active', Number(el.getAttribute('data-cut-pt')) === state.cutLinePt);
+    });
   }
 
   // --- Event Listeners (CSP-safe delegation) ---
@@ -1491,6 +1589,13 @@
     const lfBtn = e.target.closest('[data-light-follow]');
     if (lfBtn) {
       state.lightFollow = lfBtn.getAttribute('data-light-follow') === '1';
+      renderModeControls();
+      render();
+      return;
+    }
+    const cutPtBtn = e.target.closest('[data-cut-pt]');
+    if (cutPtBtn) {
+      state.cutLinePt = Number(cutPtBtn.getAttribute('data-cut-pt'));
       renderModeControls();
       render();
       return;

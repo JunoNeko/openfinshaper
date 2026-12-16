@@ -204,12 +204,29 @@
                     />
                   </div>
                   <div class="slice-readouts">
-                    <span class="cut-swatch" id="cut-swatch" aria-hidden="true"></span>
-                    <span class="mono slice-readout-text" id="slice-readout">
-                      56 mm back · 116 mm high · 8.4 mm thick
-                    </span>
-                    <span class="mono slice-readout-text" id="hslice-readout" style="display: none">
-                    </span>
+                    <div class="slice-readout-group">
+                      <span class="cut-swatch" id="cut-swatch" aria-hidden="true"></span>
+                      <span class="mono slice-readout-text" id="slice-readout">
+                        56 mm back · 116 mm high · 8.4 mm thick
+                      </span>
+                      <span
+                        class="mono slice-readout-text"
+                        id="hslice-readout"
+                        style="display: none"
+                      >
+                      </span>
+                    </div>
+                    <div class="slice-width-group" role="group" aria-label="Section cut line width">
+                      <span class="slice-tag">Line</span>
+                      <div class="seg-bar">
+                        <button type="button" class="rail-btn" data-cut-pt="1">1 pt</button>
+                        <button type="button" class="rail-btn is-active" data-cut-pt="2">
+                          2 pt
+                        </button>
+                        <button type="button" class="rail-btn" data-cut-pt="3">3 pt</button>
+                        <button type="button" class="rail-btn" data-cut-pt="4">4 pt</button>
+                      </div>
+                    </div>
                   </div>
                 </div>
                 <div class="hud-hint" id="orbit-hint">Drag to orbit · Scroll to zoom</div>
