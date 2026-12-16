@@ -22,13 +22,15 @@
     mode: 'g10', // 'g10' | 'translucent' | 'shadows'
     tint: 'g10', // 'g10' | 'red' | 'amber'
     plyPitch: 0.3, // mm per G10 ply layer
-    weave: 0.45, // subtle fiberglass cloth weave strength
+    plyContrast: 0.35, // natural G10 lamination contrast (subtle by default)
+    weave: 0.4, // subtle fiberglass cloth weave strength
     opacityDensity: 0.38, // Beer-Lambert absorption coefficient
     backlight: 0.78, // studio lightbox intensity in translucent mode
     lightAngle: 38, // degrees around fin in shadows mode
     lightRaking: true, // raking vs soft studio light
+    lightFollow: true, // true = studio light follows camera (illuminates both sides), false = fixed world light
     shape: 'raked', // 'raked' | 'elliptical'
-    foil: 'flat', // 'flat' | 'double'
+    foil: 'flat', // 'flat' | '8020' | 'double'
     cant: 6.0, // degrees
     camPreset: 'threeQuarter',
     yaw: -0.46,
@@ -44,7 +46,7 @@
 
   const CAM_PRESETS = {
     threeQuarter: { yaw: -0.46, pitch: 0.2, zoom: 1.0 },
-    side: { yaw: 0.0, pitch: 0.02, zoom: 1.04 },
+    inside: { yaw: Math.PI - 0.46, pitch: 0.2, zoom: 1.0 },
     edge: { yaw: -1.32, pitch: 0.14, zoom: 1.08 },
     top: { yaw: -0.1, pitch: 1.38, zoom: 1.05 },
   };
@@ -144,7 +146,7 @@
     const cantRad = (state.cant * Math.PI) / 180;
     const tanCant = Math.tan(cantRad);
     const minEdge = 0.75;
-    const isDouble = state.foil === 'double';
+    const outShare = state.foil === 'double' ? 0.5 : state.foil === '8020' ? 0.8 : 1.0;
 
     const rows = 68;
     const cols = 42;
@@ -181,8 +183,8 @@
         const f = foilProfile(u);
         const localT = minEdge + foilT * f;
         // Blade-local z (before cant) for G10 planar ply slicing
-        const zOutLocal = isDouble ? localT * 0.5 : localT;
-        const zInLocal = isDouble ? -localT * 0.5 : 0;
+        const zOutLocal = localT * outShare;
+        const zInLocal = -localT * (1 - outShare);
         const shift = y * tanCant;
         rowO.push({
           x: x - cx,
@@ -322,7 +324,7 @@
     const tabX1 = Math.min(baseMax - 4, baseMin + 120) - cx;
     const tabY0 = -18.5 - cy;
     const tabY1 = 0.2 - cy;
-    const tabZCenter = isDouble ? 0 : 4.2;
+    const tabZCenter = state.foil === 'double' ? 0 : state.foil === '8020' ? 2.5 : 4.2;
     const tabHalfZ = 3.42;
     const z0 = tabZCenter - tabHalfZ;
     const z1 = tabZCenter + tabHalfZ;
@@ -581,10 +583,14 @@
     uniform int uMode;       // 0 = G10 layers, 1 = Translucency, 2 = Shadows
     uniform int uTint;       // 0 = G10 jade, 1 = Red resin, 2 = Amber volan
     uniform float uPlyPitch; // mm per ply
+    uniform float uPlyContrast;
     uniform float uWeave;
     uniform float uDensity;
     uniform float uBacklight;
     uniform vec3 uKeyDir;
+    uniform vec3 uFillDir;
+    uniform vec3 uStudioKey;
+    uniform vec3 uStudioFill;
     uniform float uRaking;
     uniform float uZebra;
     uniform float uSliceOn;
@@ -629,9 +635,9 @@
 
       // Tab rendering (matches each inspection material)
       if (vPart > 0.5) {
-        vec3 L = normalize(vec3(-0.35, 0.7, 0.65));
+        vec3 L = normalize(uStudioKey);
         float diff = max(0.0, dot(N, L));
-        float fill = max(0.0, dot(N, normalize(vec3(0.5, -0.2, -0.5)))) * 0.35;
+        float fill = max(0.0, dot(N, normalize(uStudioFill))) * 0.35;
         vec3 baseTab =
           uMode == 0 ? vec3(0.76, 0.80, 0.78) :
           uMode == 1 ? vec3(0.86, 0.85, 0.82) :
@@ -651,40 +657,44 @@
       vec3 col = vec3(0.5);
 
       if (uMode == 0) {
-        // === 1. G10 LAYERS (Natural jade-mint fiberglass + planar lamination ply rings) ===
-        float ply = abs(vBladeZ) / max(0.08, uPlyPitch);
+        // === 1. G10 LAYERS (Natural jade-mint fiberglass + soft planar lamination ply rings) ===
+        float ply = vBladeZ / max(0.08, uPlyPitch);
         float fw = ${fwExpr};
         float phase = fract(ply);
-        // Alternating epoxy-rich (brighter icy mint) and cloth-rich (deeper jade) bands
-        float band = smoothstep(0.0, fw * 1.4, phase) * (1.0 - smoothstep(0.52 - fw * 1.2, 0.52 + fw * 1.2, phase));
-        // Crisp ply seam line where glass layer emerges through milled foil
-        float seam = 1.0 - smoothstep(0.0, fw * 1.8, min(phase, 1.0 - phase));
+        // Smooth optical transition between milky woven E-glass and translucent epoxy resin
+        float wave = 0.5 - 0.5 * cos(phase * 6.2831853);
+        float plateau = smoothstep(0.12, 0.40, phase) * (1.0 - smoothstep(0.60, 0.88, phase));
+        float softBand = mix(wave, plateau, 0.32);
+        // Gently fade high-frequency plies on steep slopes to avoid harsh aliasing
+        float aaFade = clamp(1.0 - fw * 1.25, 0.0, 1.0);
+        float band = mix(0.5, softBand, aaFade);
+        // Subtle interface shadow where each ply emerges through the milled foil
+        float seam = (1.0 - smoothstep(0.0, max(0.14, fw * 2.2), min(phase, 1.0 - phase))) * aaFade;
 
-        // Base natural G10 mint-jade gradient (thicker base slightly richer jade, thin tip paler mint)
+        // Natural G10 mint-jade body (milky pale mint at thin tip/edges, fresh jade-mint in thicker core)
         float thickNorm = clamp((vThick - 0.75) / 7.8, 0.0, 1.0);
-        vec3 paleMint = vec3(0.79, 0.96, 0.89);
-        vec3 midJade  = vec3(0.54, 0.84, 0.72);
-        vec3 deepJade = vec3(0.37, 0.68, 0.56);
+        vec3 baseMint = mix(vec3(0.78, 0.95, 0.86), vec3(0.56, 0.86, 0.72), pow(thickNorm, 0.82));
 
-        vec3 layerLight = mix(paleMint, vec3(0.68, 0.91, 0.81), thickNorm * 0.55);
-        vec3 layerDark  = mix(vec3(0.60, 0.88, 0.77), deepJade, thickNorm * 0.72);
-        vec3 albedo = mix(layerDark, layerLight, band);
-        albedo = mix(albedo, vec3(0.32, 0.60, 0.49), seam * 0.34);
+        float c = uPlyContrast;
+        vec3 glassTint = vec3(0.095, 0.07, 0.08) * c;
+        vec3 resinTint = vec3(-0.11, -0.07, -0.085) * c;
+        vec3 albedo = baseMint + mix(resinTint, glassTint, band);
+        albedo -= vec3(0.055, 0.038, 0.045) * seam * c;
 
-        // Subtle fiberglass cloth weave texture
-        float wv = (glassWeave(vUv) - 0.5) * 0.085 * uWeave;
-        albedo += vec3(wv * 0.7, wv, wv * 0.85);
+        // Delicate E-glass cloth weave texture
+        float wv = (glassWeave(vUv) - 0.5) * 0.055 * uWeave;
+        albedo += vec3(wv * 0.75, wv, wv * 0.85);
 
-        // Studio lighting: crisp epoxy sheen + gentle subsurface lift on thin edges
-        vec3 L1 = normalize(vec3(-0.42, 0.68, 0.62));
-        vec3 L2 = normalize(vec3(0.58, -0.18, 0.45));
+        // Soft studio lighting: satin-epoxy sheen + luminous G10 subsurface feel
+        vec3 L1 = normalize(uStudioKey);
+        vec3 L2 = normalize(uStudioFill);
         float diff1 = max(0.0, dot(N, L1));
-        float diff2 = max(0.0, dot(N, L2)) * 0.32;
+        float diff2 = max(0.0, dot(N, L2)) * 0.28;
         vec3 H1 = normalize(L1 + V);
-        float spec = pow(max(0.0, dot(N, H1)), 36.0) * 0.42;
-        // Subtle natural G10 thin-edge luminosity
-        float edgeGlow = exp(-vThick * 0.42) * 0.16;
-        col = albedo * (0.44 + diff1 * 0.56 + diff2) + vec3(0.92, 1.0, 0.96) * (spec + fresnel * 0.22 + edgeGlow);
+        float spec = pow(max(0.0, dot(N, H1)), 32.0) * 0.30;
+        // Natural G10 thin-edge luminosity
+        float edgeGlow = exp(-vThick * 0.44) * 0.14;
+        col = albedo * (0.48 + diff1 * 0.48 + diff2) + vec3(0.92, 1.0, 0.95) * (spec + fresnel * 0.18 + edgeGlow);
       } else if (uMode == 1) {
         // === 2. TRANSLUCENCY (Beer-Lambert optical thickness absorption) ===
         float pathLen = vThick / max(0.42, ndv);
@@ -714,7 +724,7 @@
         // Woven fiberglass cloth becomes visible where light passes through thinner resin
         float weaveTex = (glassWeave(vUv) - 0.5) * (0.04 + 0.13 * trans) * uWeave;
 
-        vec3 L1 = normalize(vec3(-0.35, 0.65, 0.68));
+        vec3 L1 = normalize(uStudioKey);
         float wrapDiff = max(0.0, (dot(N, L1) + 0.35) / 1.35);
         vec3 H1 = normalize(L1 + V);
         float spec = pow(max(0.0, dot(N, H1)), 52.0) * 0.45;
@@ -732,7 +742,7 @@
       } else {
         // === 3. SHADOWS & HIGHLIGHTS (Light-grey matte studio clay) ===
         vec3 L = normalize(uKeyDir);
-        vec3 Lfill = normalize(vec3(-uKeyDir.x * 0.7, -0.35, 0.45));
+        vec3 Lfill = normalize(uFillDir);
         float ndl = dot(N, L);
         // Smooth terminator so subtle foil curvature pops clearly
         float diff = max(0.0, ndl);
@@ -891,16 +901,47 @@
       state.tint === 'g10' ? 0 : state.tint === 'red' ? 1 : 2,
     );
     gl.uniform1f(gl.getUniformLocation(finProg, 'uPlyPitch'), state.plyPitch);
+    gl.uniform1f(gl.getUniformLocation(finProg, 'uPlyContrast'), state.plyContrast);
     gl.uniform1f(gl.getUniformLocation(finProg, 'uWeave'), state.weave);
     gl.uniform1f(gl.getUniformLocation(finProg, 'uDensity'), state.opacityDensity);
     gl.uniform1f(gl.getUniformLocation(finProg, 'uBacklight'), state.backlight);
 
-    // Raking key light direction for Shadows mode
+    // Transform a view-local light direction into world space when Light: Follow is active,
+    // so orbiting to the inside face illuminates both sides of 80/20 and flat-inside fins.
+    const toLightWorld = (lx, ly, lz) => {
+      if (!state.lightFollow) return [lx, ly, lz];
+      const rx = view[0],
+        ry = view[4],
+        rz = view[8];
+      const ux = view[1],
+        uy = view[5],
+        uz = view[9];
+      const ox = view[2],
+        oy = view[6],
+        oz = view[10];
+      return [
+        lx * rx + ly * ux + lz * ox,
+        lx * ry + ly * uy + lz * oy,
+        lx * rz + ly * uz + lz * oz,
+      ];
+    };
+
     const la = (state.lightAngle * Math.PI) / 180;
     const elev = state.lightRaking ? 0.32 : 0.68;
     const ce = Math.cos(elev);
-    const keyDir = [Math.sin(la) * ce, Math.sin(elev) + 0.15, Math.cos(la) * ce];
-    gl.uniform3fv(gl.getUniformLocation(finProg, 'uKeyDir'), keyDir);
+    const keyLocalX = Math.sin(la) * ce;
+    const keyLocalY = Math.sin(elev) + 0.15;
+    const keyLocalZ = Math.cos(la) * ce;
+    gl.uniform3fv(
+      gl.getUniformLocation(finProg, 'uKeyDir'),
+      toLightWorld(keyLocalX, keyLocalY, keyLocalZ),
+    );
+    gl.uniform3fv(
+      gl.getUniformLocation(finProg, 'uFillDir'),
+      toLightWorld(-keyLocalX * 0.7, -0.35, 0.45),
+    );
+    gl.uniform3fv(gl.getUniformLocation(finProg, 'uStudioKey'), toLightWorld(-0.42, 0.68, 0.62));
+    gl.uniform3fv(gl.getUniformLocation(finProg, 'uStudioFill'), toLightWorld(0.58, -0.18, 0.45));
     gl.uniform1f(gl.getUniformLocation(finProg, 'uRaking'), state.lightRaking ? 1.0 : 0.25);
     gl.uniform1f(gl.getUniformLocation(finProg, 'uZebra'), state.zebra ? 1.0 : 0.0);
 
@@ -959,7 +1000,9 @@
       const w = foilCv.width;
       const h = foilCv.height;
       ctx.clearRect(0, 0, w, h);
-      const baseY = state.foil === 'double' ? h * 0.5 : h * 0.72;
+      const outFrac = state.foil === 'double' ? 0.5 : state.foil === '8020' ? 0.8 : 1.0;
+      const inFrac = 1 - outFrac;
+      const baseY = state.foil === 'double' ? h * 0.5 : state.foil === '8020' ? h * 0.64 : h * 0.72;
       ctx.strokeStyle = 'rgba(245,239,230,0.18)';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -969,17 +1012,17 @@
 
       const x0 = 16;
       const x1 = w - 16;
-      const amp = state.foil === 'double' ? h * 0.32 : h * 0.5;
+      const totalAmp = h * 0.56;
       ctx.beginPath();
       ctx.moveTo(x0, baseY);
       for (let i = 0; i <= 48; i++) {
         const u = i / 48;
-        ctx.lineTo(x0 + u * (x1 - x0), baseY - foilProfile(u) * amp);
+        ctx.lineTo(x0 + u * (x1 - x0), baseY - foilProfile(u) * totalAmp * outFrac);
       }
-      if (state.foil === 'double') {
+      if (inFrac > 0) {
         for (let i = 48; i >= 0; i--) {
           const u = i / 48;
-          ctx.lineTo(x0 + u * (x1 - x0), baseY + foilProfile(u) * amp);
+          ctx.lineTo(x0 + u * (x1 - x0), baseY + foilProfile(u) * totalAmp * inFrac);
         }
       } else {
         ctx.lineTo(x1, baseY);
@@ -1019,7 +1062,9 @@
     }
 
     const sub = document.getElementById('mini-foil-sub');
-    if (sub) sub.textContent = `${state.foil === 'double' ? '50 / 50' : 'Flat inside'} · 8.6 mm`;
+    const foilName =
+      state.foil === 'double' ? '50 / 50' : state.foil === '8020' ? '80 / 20' : 'Flat inside';
+    if (sub) sub.textContent = `${foilName} · 8.6 mm`;
   }
 
   // --- UI Controls Sync ---
@@ -1048,11 +1093,24 @@
         </div>
         <div class="slider-row">
           <div class="slider-head">
+            <span class="kv-label">Layer contrast</span>
+            <span class="mono kv-val" id="contrast-val">${Math.round(state.plyContrast * 100)}%</span>
+          </div>
+          <input type="range" class="basalt-range" id="contrast-slider" min="10" max="100" value="${Math.round(state.plyContrast * 100)}" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head">
             <span class="kv-label">Glass cloth weave</span>
             <span class="mono kv-val" id="weave-val">${Math.round(state.weave * 100)}%</span>
           </div>
           <input type="range" class="basalt-range" id="weave-slider" min="0" max="100" value="${Math.round(state.weave * 100)}" />
         </div>`;
+      const cs = document.getElementById('contrast-slider');
+      cs.addEventListener('input', () => {
+        state.plyContrast = Number(cs.value) / 100;
+        document.getElementById('contrast-val').textContent = `${cs.value}%`;
+        render();
+      });
       const ws = document.getElementById('weave-slider');
       ws.addEventListener('input', () => {
         state.weave = Number(ws.value) / 100;
@@ -1112,7 +1170,7 @@
             <span class="kv-label">Light angle</span>
             <span class="mono kv-val" id="light-val">${state.lightAngle}°</span>
           </div>
-          <input type="range" class="basalt-range" id="light-slider" min="-120" max="120" value="${state.lightAngle}" />
+          <input type="range" class="basalt-range" id="light-slider" min="-180" max="180" value="${state.lightAngle}" />
         </div>`;
       const ls = document.getElementById('light-slider');
       ls.addEventListener('input', () => {
@@ -1139,6 +1197,17 @@
     document.querySelectorAll('[data-cam]').forEach((el) => {
       el.classList.toggle('is-active', el.getAttribute('data-cam') === state.camPreset);
     });
+    document.querySelectorAll('[data-light-follow]').forEach((el) => {
+      el.classList.toggle(
+        'is-active',
+        (el.getAttribute('data-light-follow') === '1') === state.lightFollow,
+      );
+    });
+    const lightBtn = document.getElementById('btn-light-follow');
+    if (lightBtn) {
+      lightBtn.classList.toggle('is-active', state.lightFollow);
+      lightBtn.textContent = state.lightFollow ? 'Light: Follow' : 'Light: Fixed';
+    }
     document.getElementById('btn-slice').classList.toggle('is-active', state.slice);
     document.getElementById('btn-zebra').classList.toggle('is-active', state.zebra);
     document.getElementById('slice-bar').style.display = state.slice ? 'flex' : 'none';
@@ -1203,6 +1272,13 @@
         renderModeControls();
         render();
       }
+      return;
+    }
+    const lfBtn = e.target.closest('[data-light-follow]');
+    if (lfBtn) {
+      state.lightFollow = lfBtn.getAttribute('data-light-follow') === '1';
+      renderModeControls();
+      render();
       return;
     }
     const togBtn = e.target.closest('[data-toggle]');

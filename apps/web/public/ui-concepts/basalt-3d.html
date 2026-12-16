@@ -134,6 +134,15 @@
                 </div>
 
                 <div class="hud-pill" role="group" aria-label="Analysis overlays">
+                  <button
+                    type="button"
+                    class="rail-btn is-active"
+                    id="btn-light-follow"
+                    data-toggle="lightFollow"
+                    title="Toggle whether studio lighting follows the camera or stays fixed in world space"
+                  >
+                    Light: Follow
+                  </button>
                   <button type="button" class="rail-btn" id="btn-slice" data-toggle="slice">
                     Section Cut
                   </button>
@@ -207,19 +216,27 @@
               <div class="kv-row">
                 <span class="kv-label">Foil</span>
                 <div class="seg-bar">
-                  <button type="button" class="rail-btn is-active" data-foil="flat">
-                    Flat inside
+                  <button type="button" class="rail-btn is-active" data-foil="flat">Flat</button>
+                  <button type="button" class="rail-btn" data-foil="8020">80/20</button>
+                  <button type="button" class="rail-btn" data-foil="double">50/50</button>
+                </div>
+              </div>
+              <div class="kv-row">
+                <span class="kv-label">Lighting</span>
+                <div class="seg-bar">
+                  <button type="button" class="rail-btn is-active" data-light-follow="1">
+                    Follow
                   </button>
-                  <button type="button" class="rail-btn" data-foil="double">50 / 50</button>
+                  <button type="button" class="rail-btn" data-light-follow="0">Fixed</button>
                 </div>
               </div>
               <div class="kv-row">
                 <span class="kv-label">Camera</span>
                 <div class="seg-bar">
                   <button type="button" class="rail-btn is-active" data-cam="threeQuarter">
-                    3/4
+                    Outside
                   </button>
-                  <button type="button" class="rail-btn" data-cam="side">Side</button>
+                  <button type="button" class="rail-btn" data-cam="inside">Inside</button>
                   <button type="button" class="rail-btn" data-cam="edge">Edge</button>
                   <button type="button" class="rail-btn" data-cam="top">Top</button>
                 </div>
