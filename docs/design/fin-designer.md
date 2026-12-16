@@ -745,6 +745,10 @@ it, and so the tip point.
   hooked into the tip point; made a quintic in s, it bent with the rows, flat and then
   hooked (owner testing, eggplant). On the eggplant it now runs on almost straight, turning
   at most 0.2° per step.
+- Past the tip line each row runs straight between its edge points at its own Winslow chord
+  fraction (preventing broad/elliptical tips from sagging into concentric bowls that dip down
+  the middle of the outside face), and the tip aspect cap closes to zero at `s = 1` over
+  `pastLength(s) − pastLength(1)` so steep taper ends do not step on the final ring.
 - Past the tip line the row's thickness and the foil's toward the row's ends are combined as
   the nearer closing, 1/g = 1/f + 1/r − 1 (r the row's thickness against how it would carry
   on from the tip line): multiplied, they closed quadratically near the tip point, a concave

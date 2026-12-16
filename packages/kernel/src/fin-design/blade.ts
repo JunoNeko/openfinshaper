@@ -765,15 +765,26 @@ export const bladeSection = (
     // the exported edge (owner testing, eggplant.fin.json).
     const onSide = !(u > 0 && u < 1);
     const toTop = 1 - found.s;
-    const nearest = Math.min(found.u, 1 - found.u, toTop);
-    const at = !onSide
-      ? found
-      : nearest === toTop
-        ? { s: toTop < 0.02 ? 1 : found.s, u: found.u }
-        : {
-            s: found.s,
-            u: found.u < 0.5 ? (found.u < 0.02 ? 0 : found.u) : found.u > 0.98 ? 1 : found.u,
-          };
+    let at = found;
+    if (onSide) {
+      // Compare physical distance to each nearby layout boundary rather than raw parameter
+      // units: near the tip a row is only ~1 mm wide while s spans the whole fin depth.
+      const distTo = (s: number, uu: number) => {
+        const p = sb.point(s, uu);
+        return Math.hypot(p.x - x, p.y - h);
+      };
+      let bestDist = Infinity;
+      const consider = (s: number, uu: number) => {
+        const d = distTo(s, uu);
+        if (d < bestDist) {
+          bestDist = d;
+          at = { s, u: uu };
+        }
+      };
+      if (toTop < 0.02) consider(1, found.u);
+      if (found.u < 0.02) consider(found.s, 0);
+      if (found.u > 0.98) consider(found.s, 1);
+    }
     const f = sb.faces(at.s, at.u);
     // Each station where it belongs along the cut: the layout's edge can stray from the
     // outline by a fraction of a millimetre at a raised rear's corner.

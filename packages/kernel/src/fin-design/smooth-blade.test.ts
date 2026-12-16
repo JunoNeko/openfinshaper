@@ -332,9 +332,25 @@ describe('the ends of the last row', () => {
     const [leOut999, leIn999] = sb.offsets(0.999, 0);
     const [midOut999] = sb.offsets(0.999, 0.5);
     expect(leOut999).toBeLessThan(midOut999);
-    // Was 0.134 mm (0.0134 cm) before, snapping discontinuously to 0 at s = 1.
-    expect(leIn999).toBeLessThan(0.002);
+    // Was 0.134 mm (0.0134 cm) before, then 0.0116 mm before the tip aspect cap closed to 0.
+    expect(leIn999).toBeLessThan(0.0005);
     expect(leOut999 - leIn999).toBeCloseTo(0.076, 9);
+    expect(sb.scale(1)).toBe(0);
+
+    // Horizontal cuts near the elliptical tip stay unimodal (no concave dip down the middle
+    // of the outside face: previously dipped 0.053 mm at z = 79.3 mm due to sagging tip rows).
+    const prepared = prepareBlade(ellipticalLifted);
+    const stations = Array.from({ length: 11 }, (_, i) => i / 10);
+    for (const h of [7.9, 7.92, 7.93, 7.935, 7.937]) {
+      const sec = bladeSection(prepared, h, stations);
+      const ys = sec.outside.map((p) => p.y);
+      let peak = 0;
+      for (let i = 1; i < ys.length; i++) if (ys[i]! > ys[peak]!) peak = i;
+      for (let i = 1; i <= peak; i++) expect(ys[i]!).toBeGreaterThanOrEqual(ys[i - 1]! - 1e-5);
+      for (let i = peak + 1; i < ys.length; i++) {
+        expect(ys[i]!).toBeLessThanOrEqual(ys[i - 1]! + 1e-5);
+      }
+    }
 
     // Export minimum (1/16" = 1.5875 mm): taper reaches the minimum before s = 1; the leading
     // edge tapers smoothly to [1.5875, 0] with no step jump (was 0.053 mm in one step).

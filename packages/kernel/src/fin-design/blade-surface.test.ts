@@ -198,8 +198,8 @@ describe("the cap under the tip (round 4 testing: a flat on the keel's top edge)
       ]),
     };
 
-    // Design minimum (0.76 mm): at the top cap, outside face stays convex (mid-chord above LE)
-    // rather than spiking 0.136 mm at the leading-edge corner.
+    // Design minimum (0.76 mm): at the top cap, outside face stays convex and unimodal
+    // (no LE spike and no concave dip down the middle of the outside face).
     const m = fitBladeSurface(d);
     expect(m.deviation).toBeLessThanOrEqual(BLADE_DEFAULTS.tolerance);
     const nU = m.surface.ctrl.length - 1;
@@ -207,7 +207,17 @@ describe("the cap under the tip (round 4 testing: a flat on the keel's top edge)
     const leTop = evalSurface(m.surface, 0, 1);
     const midTop = evalSurface(m.surface, (0.5 * rTe) / nU, 1);
     expect(leTop.y).toBeLessThan(midTop.y);
-    expect(leTop.y - 0.076).toBeLessThan(0.003);
+    expect(leTop.y - 0.076).toBeLessThan(0.0015);
+    const topYs = Array.from(
+      { length: 11 },
+      (_, i) => evalSurface(m.surface, ((i / 10) * rTe) / nU, 1).y,
+    );
+    let peak = 0;
+    for (let i = 1; i < topYs.length; i++) if (topYs[i]! > topYs[peak]!) peak = i;
+    for (let i = 1; i <= peak; i++) expect(topYs[i]!).toBeGreaterThanOrEqual(topYs[i - 1]! - 1e-5);
+    for (let i = peak + 1; i < topYs.length; i++) {
+      expect(topYs[i]!).toBeLessThanOrEqual(topYs[i - 1]! + 1e-5);
+    }
 
     // Export minimum (1.5875 mm): no step/ringing along the leading edge where taper meets
     // the export minimum (inside face previously rang to -0.0195 mm).

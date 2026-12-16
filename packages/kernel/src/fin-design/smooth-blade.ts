@@ -466,13 +466,36 @@ const layoutAbout = (
     moveZ[j] = f.tipStart.y + (f.tipEnd.y - f.tipStart.y) * t - g.y[base + j]!;
   }
   const minRow = rear && cornerRow > 0 ? cornerRow : 0;
-  for (let i = minRow + 1; i < rows; i++) {
-    const b = smootherstep(
-      i <= tipRow ? (i - minRow) / (tipRow - minRow) : (rows - i) / (rows - tipRow),
-    );
+  for (let i = minRow + 1; i <= tipRow; i++) {
+    const b = smootherstep((i - minRow) / (tipRow - minRow));
     for (let j = 1; j < cols; j++) {
       g.x[i * w + j] = g.x[i * w + j]! + moveX[j]! * b;
       g.y[i * w + j] = g.y[i * w + j]! + moveZ[j]! * b;
+    }
+  }
+  // Past the tip line, each row runs straight between its edge points at its own chord
+  // fraction so broad/elliptical tips don't sag into concentric bowls that carve a dip
+  // down the middle of the outside face.
+  for (let i = tipRow + 1; i < rows; i++) {
+    const rowBase = i * w;
+    const rRun = new Float64Array(w);
+    for (let j = 1; j <= cols; j++) {
+      rRun[j] =
+        rRun[j - 1]! +
+        Math.hypot(
+          g.x[rowBase + j]! - g.x[rowBase + j - 1]!,
+          g.y[rowBase + j]! - g.y[rowBase + j - 1]!,
+        );
+    }
+    const rLen = rRun[cols]! || 1;
+    const x0 = g.x[rowBase]!;
+    const y0 = g.y[rowBase]!;
+    const x1 = g.x[rowBase + cols]!;
+    const y1 = g.y[rowBase + cols]!;
+    for (let j = 1; j < cols; j++) {
+      const t = rRun[j]! / rLen;
+      g.x[rowBase + j] = x0 + (x1 - x0) * t;
+      g.y[rowBase + j] = y0 + (y1 - y0) * t;
     }
   }
   // For a foiled overhang, split the bicubic spline at cornerRow: rows 0..cornerRow read the
@@ -1163,11 +1186,14 @@ export const smoothBladeOf = (b: PreparedBlade): SmoothBlade => {
     Array.from({ length: PAST_ROWS + 1 }, (_, k) => rowLength(sTip + ((1 - sTip) * k) / PAST_ROWS)),
   );
   const tipLength = rowLength(sTip);
-  const tipAspect = tipLength > 0 ? curve(etaAt(sTip)) / tipLength : 0;
+  const endLength = rowLength(1);
+  const lengthSpan = tipLength - endLength;
+  const tipAspect = lengthSpan > 0 ? curve(etaAt(sTip)) / lengthSpan : 0;
   const scale = (s: number): number => {
     const c = curve(etaAt(s));
     if (s <= sTip || !(c > 0)) return c;
-    const cap = tipAspect * pastLength.at(((s - sTip) / (1 - sTip)) * PAST_ROWS);
+    const cap =
+      tipAspect * Math.max(0, pastLength.at(((s - sTip) / (1 - sTip)) * PAST_ROWS) - endLength);
     const r = cap / c;
     if (r >= 1) return c;
     const q = Math.max(0, r);
@@ -1367,6 +1393,49 @@ const newtonOnMap = (map: SmoothMap, x: number, z: number, s0: number, u0: numbe
   return { s, u, miss: Math.hypot(px(s, u) - x, pz(s, u) - z) };
 };
 
+/** 1D golden-section refinement along one boundary of the layout, in [lo, hi]. */
+const refineBoundary = (
+  map: SmoothMap,
+  x: number,
+  z: number,
+  at: (t: number) => { s: number; u: number },
+  lo: number,
+  hi: number,
+): { s: number; u: number; miss: number } => {
+  const { rows, cols } = SMOOTH_MAP;
+  const dist2 = (t: number) => {
+    const p = at(t);
+    const dx = map.x.at(p.s * rows, p.u * cols) - x;
+    const dz = map.z.at(p.s * rows, p.u * cols) - z;
+    return dx * dx + dz * dz;
+  };
+  let a = Math.max(0, lo);
+  let b = Math.min(1, hi);
+  const g = (Math.sqrt(5) - 1) / 2;
+  let c = b - g * (b - a);
+  let d = a + g * (b - a);
+  let fc = dist2(c);
+  let fd = dist2(d);
+  for (let k = 0; k < 36; k++) {
+    if (fc < fd) {
+      b = d;
+      d = c;
+      fd = fc;
+      c = b - g * (b - a);
+      fc = dist2(c);
+    } else {
+      a = c;
+      c = d;
+      fc = fd;
+      d = a + g * (b - a);
+      fd = dist2(d);
+    }
+  }
+  const t = (a + b) / 2;
+  const p = at(t);
+  return { ...p, miss: Math.sqrt(dist2(t)) };
+};
+
 const nearestOnMap = (
   map: SmoothMap,
   x: number,
@@ -1386,7 +1455,24 @@ const nearestOnMap = (
     if (dd < dist) [dist, best] = [dd, k / 2];
   }
   const w = cols + 1;
-  return newtonOnMap(map, x, z, Math.floor(best / w) / rows, (best % w) / cols);
+  const s0 = Math.floor(best / w) / rows;
+  const u0 = (best % w) / cols;
+  let res = newtonOnMap(map, x, z, s0, u0);
+  // Near acute corners of the layout (e.g. s = 1, u = 0 or 1), 2D Newton can clamp onto
+  // the corner and stall; refine along any nearby boundary edge in 1D when that happens.
+  if (res.miss > 1e-5) {
+    const ds = 2 / rows;
+    const du = 2 / cols;
+    const tryEdge = (at: (t: number) => { s: number; u: number }, lo: number, hi: number) => {
+      const cand = refineBoundary(map, x, z, at, lo, hi);
+      if (cand.miss < res.miss) res = cand;
+    };
+    if (res.u < 0.05 || u0 === 0) tryEdge((s) => ({ s, u: 0 }), s0 - ds, s0 + ds);
+    if (res.u > 0.95 || u0 === 1) tryEdge((s) => ({ s, u: 1 }), s0 - ds, s0 + ds);
+    if (res.s > 0.95 || s0 === 1) tryEdge((u) => ({ s: 1, u }), u0 - du, u0 + du);
+    if (res.s < 0.05 || s0 === 0) tryEdge((u) => ({ s: 0, u }), u0 - du, u0 + du);
+  }
+  return res;
 };
 
 /** Where on the layout a profile point is, (s, u); null off the blade (over 1 mm away). */
