@@ -63,6 +63,10 @@ export const FIN_MESH_FINE = {
 export interface FinMesh {
   readonly blade: BoardMesh;
   readonly tab: BoardMesh;
+  /** Local square-to-blade thickness (cm) at each blade vertex, for 3D inspection shaders. */
+  readonly bladeThickness: Float32Array;
+  /** Blade-local planar offset (cm, before cant/toe) at each blade vertex, for G10 ply rings. */
+  readonly bladeOffset: Float32Array;
 }
 
 const sub = (a: Vert3, b: Vert3): Vert3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
@@ -99,7 +103,10 @@ const builder = () => {
  * the root ring capped flat, and the last row, at the tip edge, closed as a strip across
  * its minimum thickness.
  */
-const smoothBladeMesh = (d: FinDesign, o: Required<FinMeshOptions>): BoardMesh => {
+const smoothBladeMesh = (
+  d: FinDesign,
+  o: Required<FinMeshOptions>,
+): { mesh: BoardMesh; thickness: Float32Array; offset: Float32Array } => {
   const sb = smoothBlade(d, o.laminate, o.minThickness);
   const us = cosineStations(o.stations);
   const rootEnd = d.outline.knots[d.outline.knots.length - 1]!.end.x;
@@ -115,7 +122,10 @@ const smoothBladeMesh = (d: FinDesign, o: Required<FinMeshOptions>): BoardMesh =
     // exact ring right on the sharp overhang apex (sCorner), so both the live preview and
     // STL follow the underside curve smoothly with a crisp apex.
     const overhangRings = Math.max(12, Math.round(o.rows * 0.25));
-    const lower = Array.from({ length: overhangRings + 1 }, (_, i) => (i / overhangRings) * sCorner);
+    const lower = Array.from(
+      { length: overhangRings + 1 },
+      (_, i) => (i / overhangRings) * sCorner,
+    );
     const minUpperStep = (0.3 * (1 - sCorner)) / o.rows;
     const upper = even.filter((s) => s > sCorner + minUpperStep);
     ss = [...lower, ...upper];
@@ -128,9 +138,7 @@ const smoothBladeMesh = (d: FinDesign, o: Required<FinMeshOptions>): BoardMesh =
   const ext = [ex.min, ex.max, ey.max];
   const through = ext
     .map((e) => sb.nearest(e.point.x, e.point.y).s)
-    .filter(
-      (s) => s > 0.02 && s < 1 && (sCorner === undefined || Math.abs(s - sCorner) > 1e-3),
-    );
+    .filter((s) => s > 0.02 && s < 1 && (sCorner === undefined || Math.abs(s - sCorner) > 1e-3));
   for (const t of through) {
     // In place of the nearest unused interior row, so the rows stay as many, in order, and
     // without overwriting another extremum's row or collapsing a neighbouring gap.
@@ -155,7 +163,11 @@ const smoothBladeMesh = (d: FinDesign, o: Required<FinMeshOptions>): BoardMesh =
   // (0.04 mm in preview, 0.01 mm in fine STL), so tight nose, overhang, and tip curves
   // never facet in the 3D view while straight stretches stay light.
   const sagTol = Math.max(1e-3, o.arcTolerance * 2);
-  const sag = (a: { x: number; y: number }, m: { x: number; y: number }, b: { x: number; y: number }) => {
+  const sag = (
+    a: { x: number; y: number },
+    m: { x: number; y: number },
+    b: { x: number; y: number },
+  ) => {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy);
@@ -182,20 +194,56 @@ const smoothBladeMesh = (d: FinDesign, o: Required<FinMeshOptions>): BoardMesh =
   const rows = refined.map((s) => {
     const outside: Vert3[] = [];
     const inside: Vert3[] = [];
+    const outOff: number[] = [];
+    const inOff: number[] = [];
     for (const u of us) {
       const f = sb.faces(s, u);
+      const [oo, io] = sb.offsets(s, u);
       // Along the root the first row sits exactly on the tab top; the layout's spline can
       // stray from it by a few microns beside a raised rear's corner.
       const onRoot = s === 0 && sb.point(0, u).x >= rootEnd;
       outside.push(onRoot ? { ...f.outside, z: 0 } : f.outside);
       inside.push(onRoot ? { ...f.inside, z: 0 } : f.inside);
+      outOff.push(oo);
+      inOff.push(io);
     }
-    return { outside, inside };
+    return { outside, inside, outOff, inOff };
   });
   const rings = rows.map((r) => sectionLoop(r).slice(0, -1));
   const m = builder();
   const ids = rings.map((ring) => ring.map((p) => m.add(p)));
   const n = rings[0]!.length;
+  const last = us.length - 1;
+  const caps = (n - 2 * us.length) / 2;
+  const thickness = new Float32Array(rings.length * n);
+  const offset = new Float32Array(rings.length * n);
+  for (let k = 0; k < rows.length; k++) {
+    const row = rows[k]!;
+    const base = k * n;
+    let w = 0;
+    for (let j = 0; j <= last; j++) {
+      thickness[base + w] = Math.max(0, row.outOff[j]! - row.inOff[j]!);
+      offset[base + w] = row.outOff[j]!;
+      w++;
+    }
+    for (let q = 0; q < caps; q++) {
+      const t = (q + 1) / (caps + 1);
+      thickness[base + w] = Math.max(0, row.outOff[last]! - row.inOff[last]!);
+      offset[base + w] = row.outOff[last]! + (row.inOff[last]! - row.outOff[last]!) * t;
+      w++;
+    }
+    for (let j = last; j >= 0; j--) {
+      thickness[base + w] = Math.max(0, row.outOff[j]! - row.inOff[j]!);
+      offset[base + w] = row.inOff[j]!;
+      w++;
+    }
+    for (let q = 0; q < caps; q++) {
+      const t = (q + 1) / (caps + 1);
+      thickness[base + w] = Math.max(0, row.outOff[0]! - row.inOff[0]!);
+      offset[base + w] = row.inOff[0]! + (row.outOff[0]! - row.inOff[0]!) * t;
+      w++;
+    }
+  }
   // Every quad is wound the same way round, as the rings all run the same way: which way
   // is outward is settled once, on the outside face halfway along the first row, where it
   // faces the outside. (Judged quad by quad from the ring's direction seen from above, as
@@ -230,8 +278,6 @@ const smoothBladeMesh = (d: FinDesign, o: Required<FinMeshOptions>): BoardMesh =
   // tab top, a V in any cut through it (owner testing). Each triangle is listed in the ring's
   // own order, running its edges against the quads next to it (reversed at the base, whose
   // quads are on its other side), and takes the same outward choice.
-  const last = us.length - 1;
-  const caps = (n - 2 * us.length) / 2;
   const outAt = (j: number) => j;
   const inAt = (j: number) => last + caps + 1 + (last - j);
   const closeRing = (k: number, reverse: boolean) => {
@@ -258,7 +304,7 @@ const smoothBladeMesh = (d: FinDesign, o: Required<FinMeshOptions>): BoardMesh =
   };
   closeRing(0, true);
   closeRing(rings.length - 1, false);
-  return m.done();
+  return { mesh: m.done(), thickness, offset };
 };
 
 /** The tab profile as a polygon (tab frame, counter-clockwise), arcs sampled to `tolerance` cm. */
@@ -432,5 +478,11 @@ const tabMesh = (d: FinDesign, o: Required<FinMeshOptions>): BoardMesh => {
 /** Blade and tab meshes of a valid design (see `validateFinDesign`). */
 export const finMesh = (d: FinDesign, opts: FinMeshOptions = {}): FinMesh => {
   const o = { ...FIN_MESH_PREVIEW, ...opts };
-  return { blade: smoothBladeMesh(d, o), tab: tabMesh(d, o) };
+  const blade = smoothBladeMesh(d, o);
+  return {
+    blade: blade.mesh,
+    tab: tabMesh(d, o),
+    bladeThickness: blade.thickness,
+    bladeOffset: blade.offset,
+  };
 };

@@ -35,6 +35,9 @@ export const finMeshGeometry = (mesh: BoardMesh): BufferGeometry => {
 export interface FinScene {
   readonly blade: BufferGeometry;
   readonly tab: BufferGeometry;
+  /** Minimum and maximum local blade thickness across the mesh (mm), for Viridis/G10 shading. */
+  readonly minThicknessMm: number;
+  readonly maxThicknessMm: number;
   /** Centre and radius of everything, for framing (cm). */
   readonly center: [number, number, number];
   readonly radius: number;
@@ -61,6 +64,24 @@ export const FIN_MESH_ZEBRA = { ...FIN_MESH_PREVIEW, rows: 120, stations: 64 };
 export const finScene = (d: FinDesign, fine = false): FinScene => {
   const m = finMesh(d, fine ? FIN_MESH_ZEBRA : FIN_MESH_PREVIEW);
   const blade = finMeshGeometry(m.blade);
+  const nVerts = m.bladeThickness.length;
+  const thickMm = new Float32Array(nVerts);
+  const offsetMm = new Float32Array(nVerts);
+  let minThicknessMm = Infinity;
+  let maxThicknessMm = -Infinity;
+  for (let i = 0; i < nVerts; i++) {
+    const t = m.bladeThickness[i]! * 10;
+    thickMm[i] = t;
+    offsetMm[i] = m.bladeOffset[i]! * 10;
+    if (t < minThicknessMm) minThicknessMm = t;
+    if (t > maxThicknessMm) maxThicknessMm = t;
+  }
+  if (!Number.isFinite(minThicknessMm)) {
+    minThicknessMm = 0.8;
+    maxThicknessMm = 8.0;
+  }
+  blade.setAttribute('aThick', new BufferAttribute(thickMm, 1));
+  blade.setAttribute('aBladeY', new BufferAttribute(offsetMm, 1));
   const tab = finMeshGeometry(m.tab);
   const box = new Box3().copy(blade.boundingBox!).union(tab.boundingBox!);
   const c = box.getCenter(new Vector3());
@@ -70,6 +91,8 @@ export const finScene = (d: FinDesign, fine = false): FinScene => {
   return {
     blade,
     tab,
+    minThicknessMm,
+    maxThicknessMm,
     center: [c.x, c.y, c.z],
     radius: box.getSize(new Vector3()).length() / 2,
     min: [box.min.x, box.min.y, box.min.z],
@@ -121,6 +144,12 @@ export const sectionPlaneCorners = (
         [a, y0, z1],
       ];
 };
+
+/** 3D blade display mode chosen in View options. */
+export type FinDisplayMode = 'g10' | 'translucent' | 'shaded';
+
+/** Resin tint in Translucent display mode. */
+export type FinTranslucentTint = 'g10' | 'red' | 'amber';
 
 /**
  * Where the preview looks from: beside the fin, from above (down the blade from the

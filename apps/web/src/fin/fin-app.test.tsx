@@ -306,15 +306,13 @@ describe('FinApp', () => {
   it.each([
     ['a centre fin', () => defaultFinDesign('centre')],
     ['a US box fin', () => defaultSingleFin()],
-  ])('greys out toe for %s, and keeps the view from above', (_, make) => {
+  ])('greys out toe for %s, and omits the removed View from above toolbar button', (_, make) => {
     act(() => finStore.getState().load(make()));
     render(<FinApp />);
     const toe = within(screen.getByRole('group', { name: 'Toe' }));
     expect((toe.getByRole('button', { name: 'Toe in' }) as HTMLButtonElement).disabled).toBe(true);
     expect((toe.getByRole('button', { name: 'Toe out' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(
-      (screen.getByRole('button', { name: 'View from above' }) as HTMLButtonElement).disabled,
-    ).toBe(false);
+    expect(screen.queryByRole('button', { name: 'View from above' })).toBeNull();
   });
 
   it('keeps toe for a side fin', () => {
@@ -1070,15 +1068,62 @@ describe('FinApp: section analysis in the 3D view', () => {
     expect(back()).toBeGreaterThan(nearLeft);
   });
 
-  it('resets the camera to its starting view', () => {
+  it('turns Viridis on and off in Analysis, mutually exclusive with Zebra', () => {
     render(<FinApp />);
-    const above = screen.getByRole('button', { name: 'View from above' });
-    fireEvent.click(above);
-    expect(above.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(analysis());
+    const zebra = screen.getByLabelText('Zebra') as HTMLInputElement;
+    const viridis = screen.getByLabelText('Viridis') as HTMLInputElement;
+    expect(viridis.checked).toBe(false);
+    fireEvent.click(viridis);
+    expect(viridis.checked).toBe(true);
+    expect(zebra.checked).toBe(false);
+    fireEvent.click(zebra);
+    expect(zebra.checked).toBe(true);
+    expect(viridis.checked).toBe(false);
+  });
+
+  it('shows View options (Shaded default, G10, Translucent) above Analysis and Panel fit below it', () => {
+    render(<FinApp />);
+    const preview = within(screen.getByLabelText('3D preview'));
+    const viewBtn = preview.getByRole('button', { name: 'View options' });
+    const analysisBtn = preview.getByRole('button', { name: 'Analysis' });
+    const panelBtn = preview.getByRole('button', { name: 'Panel fit' });
+    // DOM order: View options -> Analysis -> Panel fit inside the 3D fin view panel.
+    expect(
+      viewBtn.compareDocumentPosition(analysisBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      analysisBtn.compareDocumentPosition(panelBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    fireEvent.click(viewBtn);
+    const group = within(preview.getByRole('group', { name: 'View options' }));
+    expect(group.getByRole('button', { name: 'Shaded' }).getAttribute('aria-pressed')).toBe('true');
+    expect(group.queryByRole('group', { name: 'Translucent tint' })).toBeNull();
+
+    fireEvent.click(group.getByRole('button', { name: 'Translucent' }));
+    expect(group.getByRole('button', { name: 'Translucent' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(group.getByRole('group', { name: 'Translucent tint' })).toBeTruthy();
+
+    fireEvent.click(group.getByRole('button', { name: 'G10' }));
+    expect(group.getByRole('button', { name: 'G10' }).getAttribute('aria-pressed')).toBe('true');
+    expect(group.queryByRole('group', { name: 'Translucent tint' })).toBeNull();
+  });
+
+  it('resets the camera from Panel fit to its starting view', () => {
+    act(() => {
+      finStore.getState().setPanelThickness(0.9525);
+    });
+    render(<FinApp />);
+    const panelBtn = screen.getByRole('button', { name: 'Panel fit' });
+    fireEvent.click(panelBtn);
+    expect(panelBtn.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(analysis());
     fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
-    expect(
-      screen.getByRole('button', { name: 'View from above' }).getAttribute('aria-pressed'),
-    ).toBe('false');
+    expect(screen.getByRole('button', { name: 'Panel fit' }).getAttribute('aria-pressed')).toBe(
+      'false',
+    );
   });
 });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * A 3D preview of a fin design: the foiled blade and its Futures tab, orbitable
+ * A 3D preview of a fin design: the foiled blade and its tab, orbitable
  * (docs/design/fin-designer.md, step 13). Presentational: the app passes the design to
  * show, and passes the *settled* one (not every move of a drag), so the mesh is
  * rebuilt per edit rather than per pointer move.
@@ -9,33 +9,43 @@
  * whenever `frameKey` changes (a new fin), never on an edit, so a view the user has
  * orbited to stays put while they work, like the 2D panes.
  *
- * Section analysis (`sections`): the fin turns see-through, and each section plane is
- * drawn translucent, with its cut over everything. The cut comes in ready-made (the
- * kernel's `sliceMesh`), so moving a plane only redraws.
+ * Display modes (View options):
+ * - **G10** (default): jade-mint fiberglass with soft planar lamination ply rings and weave.
+ * - **Translucent**: backlit Beer-Lambert optical thickness absorption (thick = deep/opaque, thin = bright).
+ * - **Shaded**: light-grey matte studio clay for foil curvature and section-cut clarity.
  *
- * Zebra stripes (`zebra`): the blade drawn with black and white stripes, from a finer
- * mesh, to see how smooth it is (fin-preview.ts, `zebraTexture`).
+ * Analysis overlays:
+ * - **Sections** (`sections`): loads the see-through Shaded view (unless Zebra/Viridis is on)
+ *   and draws each cut as a crisp contrasting screen-space outline without an obstructing plane quad.
+ * - **Zebra** (`zebra`): high-resolution matcap stripes to inspect surface fairness.
+ * - **Viridis** (`viridis`): perceptually uniform local thickness heatmap across the 3D blade.
  *
- * The panel fit (`view` 'panel', with `panel`): the whole fin from behind, along the
- * panel it is cut from, all but flat, with the panel's outline drawn over it.
+ * Orientation cube (`FinViewcube`): bottom-left gizmo to snap to any face, edge, or corner
+ * (clicking TOP replaces the old "View from above" button).
  */
-import { finOutward, type FinDesign } from '@openshaper/kernel';
-import { OrbitControls } from '@react-three/drei';
-import { Canvas, useThree } from '@react-three/fiber';
+import { finOutward, type FinDesign, type FinHand } from '@openshaper/kernel';
+import { GizmoHelper, OrbitControls } from '@react-three/drei';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, type ComponentRef } from 'react';
-import { BufferAttribute, BufferGeometry, DoubleSide, PerspectiveCamera, Vector3 } from 'three';
+import { BufferGeometry, DoubleSide, FrontSide, PerspectiveCamera, Vector3 } from 'three';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import {
   FIN_PANEL_VIEW_FOV,
   FIN_PREVIEW_FOV,
   finCameraPosition,
   finScene,
-  sectionPlaneCorners,
+  type FinDisplayMode,
   type FinPanelOutline,
   type FinPreviewView,
   type FinScene,
   type FinSectionPlane,
+  type FinTranslucentTint,
   zebraTexture,
 } from './fin-preview';
+import { createFinBladeMaterial, DISPLAY_MODE_ID, sectionCutColor, TINT_ID } from './fin-shader';
+import { FinViewcube, upForFinViewDirection } from './FinViewcube';
 
 export interface FinPreview3DProps {
   design: FinDesign | null;
@@ -46,21 +56,45 @@ export interface FinPreview3DProps {
    * camera. The panel fit needs `panel`: without one it is seen from beside.
    */
   view?: FinPreviewView;
+  /** Surface display mode from View options (default `'shaded'`). */
+  displayMode?: FinDisplayMode;
+  /** Resin tint when `displayMode` is `'translucent'` (default `'g10'`). */
+  translucentTint?: FinTranslucentTint;
+  /** When true (default), studio lighting follows the camera so both sides of the fin stay lit. */
+  lightFollow?: boolean;
   /** The panel's outline, drawn in the panel fit view. */
   panel?: FinPanelOutline | null;
   /**
-   * Section analysis: the fin turns see-through and each plane is drawn with its cut.
-   * Null or absent for the plain preview.
+   * Section analysis: the blade switches to translucent Shaded view (unless Zebra/Viridis is on)
+   * and each cut is drawn as a crisp contrasting outline. Null or absent when off.
    */
   sections?: readonly FinSectionPlane[] | null;
   /** Zebra stripes on the blade, to see how smooth it is (fin-preview.ts, zebraTexture). */
   zebra?: boolean;
+  /** Viridis thickness heatmap on the 3D blade. */
+  viridis?: boolean;
+  /** Called when the user clicks the orientation cube while in Panel fit view. */
+  onExitPanel?: () => void;
+  /** Reports the active blade mesh's min and max thickness (mm) for legends. */
+  onThicknessRange?: (minMm: number, maxMm: number) => void;
   background?: string;
   bladeColor?: string;
   tabColor?: string;
 }
 
-/** Puts the camera on the fin whenever `frameKey` changes. */
+// Camera-relative light directions (when lightFollow = true)
+const CAM_STUDIO_KEY = new Vector3(0.42, 0.52, 0.75).normalize();
+const CAM_STUDIO_FILL = new Vector3(-0.62, -0.25, 0.74).normalize();
+const CAM_CLAY_KEY = new Vector3(0.55, 0.45, 0.7).normalize();
+const CAM_CLAY_FILL = new Vector3(-0.6, -0.3, 0.55).normalize();
+
+// Fixed world-space light directions (when lightFollow = false)
+const WORLD_STUDIO_KEY = new Vector3(0.45, 0.72, 0.55).normalize();
+const WORLD_STUDIO_FILL = new Vector3(-0.55, -0.45, 0.35).normalize();
+const WORLD_CLAY_KEY = new Vector3(0.55, 0.68, 0.48).normalize();
+const WORLD_CLAY_FILL = new Vector3(-0.55, -0.45, -0.25).normalize();
+
+/** Puts the camera on the fin whenever `frameKey` or `view` changes. */
 function Framer({
   scene,
   frameKey,
@@ -77,10 +111,7 @@ function Framer({
   const { camera, controls, size, invalidate } = useThree();
   const framed = useRef<unknown>(Symbol('never'));
   useEffect(() => {
-    // Wait for the orbit controls: they mount after this on the first frame, and would
-    // otherwise start aimed at the origin and override the camera set here.
     const orbit = controls as ComponentRef<typeof OrbitControls> | null;
-    // The panel fit re-frames when the fin turns in the panel, to keep looking along it.
     const key = `${String(frameKey)}|${view}|${view === 'panel' ? panelAngle : ''}`;
     if (!orbit || framed.current === key || size.width === 0) return;
     framed.current = key;
@@ -94,12 +125,10 @@ function Framer({
     );
     if (camera instanceof PerspectiveCamera) {
       camera.fov = view === 'panel' ? FIN_PANEL_VIEW_FOV : FIN_PREVIEW_FOV;
-      // From that far back, a nearer near plane would waste the depth buffer's precision.
       camera.near = view === 'panel' ? 1 : 0.1;
       camera.far = view === 'panel' ? 10000 : 2000;
       camera.updateProjectionMatrix();
     }
-    // From above, the nose is up the screen; beside the fin, the blade's height is.
     if (view === 'above') camera.up.set(1, 0, 0);
     else camera.up.set(0, 0, 1);
     camera.position.set(x, y, z);
@@ -121,43 +150,208 @@ function Framer({
   return null;
 }
 
-/** A see-through section plane, and its cut drawn over everything so it reads from any angle. */
-function SectionPlane({ scene, plane }: { scene: FinScene; plane: FinSectionPlane }) {
-  const quad = useMemo(() => {
-    const [a, b, c, d] = sectionPlaneCorners(scene, plane);
-    const g = new BufferGeometry().setFromPoints(
-      [a!, b!, c!, a!, c!, d!].map((p) => new Vector3(...p)),
-    );
-    g.computeVertexNormals();
-    return g;
-  }, [scene, plane]);
-  const cut = useMemo(() => {
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(plane.cut), 3));
-    return g;
-  }, [plane.cut]);
-  useEffect(
-    () => () => {
-      quad.dispose();
-      cut.dispose();
-    },
-    [quad, cut],
-  );
+/** Custom shader blade mesh: handles G10, Translucent, Shaded, and Viridis cleanly. */
+function ShaderBlade({
+  scene,
+  mode,
+  tint,
+  lightFollow,
+  translucentForSections,
+}: {
+  scene: FinScene;
+  mode: FinDisplayMode | 'viridis';
+  tint: FinTranslucentTint;
+  lightFollow: boolean;
+  translucentForSections: boolean;
+}) {
+  const { invalidate } = useThree();
+  const material = useMemo(() => createFinBladeMaterial(), []);
+  const tmpRight = useMemo(() => new Vector3(), []);
+  const tmpUp = useMemo(() => new Vector3(), []);
+  const tmpFwd = useMemo(() => new Vector3(), []);
+  const tmpOut = useMemo(() => new Vector3(), []);
+
+  useEffect(() => () => material.dispose(), [material]);
+
+  useEffect(() => {
+    material.uniforms.uMode!.value = DISPLAY_MODE_ID[mode];
+    material.uniforms.uTint!.value = TINT_ID[tint];
+    material.uniforms.uMinThick!.value = scene.minThicknessMm;
+    material.uniforms.uMaxThick!.value = scene.maxThicknessMm;
+    material.uniforms.uAlpha!.value = translucentForSections ? 0.35 : 1.0;
+    material.side = translucentForSections ? FrontSide : DoubleSide;
+    material.transparent = translucentForSections;
+    material.depthWrite = !translucentForSections;
+    material.needsUpdate = true;
+    invalidate();
+  }, [
+    material,
+    mode,
+    tint,
+    scene.minThicknessMm,
+    scene.maxThicknessMm,
+    translucentForSections,
+    invalidate,
+  ]);
+
+  useFrame(({ camera }) => {
+    const uStudioKey = material.uniforms.uStudioKey!.value as Vector3;
+    const uStudioFill = material.uniforms.uStudioFill!.value as Vector3;
+    const uKeyDir = material.uniforms.uKeyDir!.value as Vector3;
+    const uFillDir = material.uniforms.uFillDir!.value as Vector3;
+    if (lightFollow) {
+      camera.matrixWorld.extractBasis(tmpRight, tmpUp, tmpFwd);
+      const fromCam = (local: Vector3, dst: Vector3) => {
+        tmpOut
+          .set(0, 0, 0)
+          .addScaledVector(tmpRight, local.x)
+          .addScaledVector(tmpUp, local.y)
+          .addScaledVector(tmpFwd, local.z)
+          .normalize();
+        dst.copy(tmpOut);
+      };
+      fromCam(CAM_STUDIO_KEY, uStudioKey);
+      fromCam(CAM_STUDIO_FILL, uStudioFill);
+      fromCam(CAM_CLAY_KEY, uKeyDir);
+      fromCam(CAM_CLAY_FILL, uFillDir);
+    } else {
+      uStudioKey.copy(WORLD_STUDIO_KEY);
+      uStudioFill.copy(WORLD_STUDIO_FILL);
+      uKeyDir.copy(WORLD_CLAY_KEY);
+      uFillDir.copy(WORLD_CLAY_FILL);
+    }
+  });
+
   return (
     <>
-      <mesh geometry={quad} renderOrder={1}>
-        <meshBasicMaterial
-          color={SECTION_PLANE}
-          transparent
-          opacity={0.22}
-          side={DoubleSide}
-          depthWrite={false}
-        />
-      </mesh>
-      <lineSegments geometry={cut} renderOrder={2}>
-        <lineBasicMaterial color={SECTION_CUT} depthTest={false} transparent />
-      </lineSegments>
+      {translucentForSections && (
+        // Depth-only front-face prepass prevents alpha-blending order stripes across mesh rings.
+        <mesh geometry={scene.blade} renderOrder={0}>
+          <meshBasicMaterial
+            colorWrite={false}
+            depthWrite
+            side={FrontSide}
+            polygonOffset
+            polygonOffsetFactor={1}
+            polygonOffsetUnits={1}
+          />
+        </mesh>
+      )}
+      <mesh
+        geometry={scene.blade}
+        material={material}
+        renderOrder={translucentForSections ? 1 : 0}
+      />
     </>
+  );
+}
+
+/** Crisp screen-space section-cut outline (no solid obstructing plane quad). */
+function SectionCutLine({
+  plane,
+  color,
+  lineWidth = 2,
+}: {
+  plane: FinSectionPlane;
+  color: string;
+  lineWidth?: number;
+}) {
+  const { size, invalidate } = useThree();
+  const material = useMemo(() => {
+    const m = new LineMaterial({
+      color,
+      linewidth: lineWidth,
+      depthTest: false,
+      depthWrite: false,
+      worldUnits: false,
+    });
+    m.resolution.set(Math.max(1, size.width), Math.max(1, size.height));
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resolution synced in effect below
+  }, [color, lineWidth]);
+  useEffect(() => () => material.dispose(), [material]);
+
+  useEffect(() => {
+    material.resolution.set(Math.max(1, size.width), Math.max(1, size.height));
+    invalidate();
+  }, [material, size.width, size.height, invalidate]);
+
+  const geometry = useMemo(() => {
+    if (plane.cut.length < 6) return null;
+    const g = new LineSegmentsGeometry();
+    g.setPositions(plane.cut as number[]);
+    return g;
+  }, [plane.cut]);
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+
+  const line = useMemo(() => {
+    if (!geometry) return null;
+    const l = new LineSegments2(geometry, material);
+    l.renderOrder = 2;
+    return l;
+  }, [geometry, material]);
+
+  if (!line) return null;
+  return <primitive object={line} />;
+}
+
+/** Bottom-left orientation cube that snaps the OrbitControls camera to any face, edge, or corner. */
+function ViewcubeRig({
+  scene,
+  hand,
+  view,
+  onExitPanel,
+}: {
+  scene: FinScene;
+  hand: FinHand | null;
+  view: FinPreviewView;
+  onExitPanel?: () => void;
+}) {
+  const { camera, controls, size, invalidate } = useThree();
+  const compact = size.width < 320 || size.height < 240;
+  if (size.width < 150 || size.height < 130) return null;
+
+  const snapToView = (event: ThreeEvent<PointerEvent>) => {
+    event.stopPropagation();
+    const orbit = controls as ComponentRef<typeof OrbitControls> | null;
+    if (!orbit) return null;
+    const direction = event.object.position.lengthSq()
+      ? event.object.position.clone()
+      : event.face?.normal.clone();
+    if (!direction?.lengthSq()) return null;
+    direction.normalize();
+
+    const target = orbit.target;
+    let dist = camera.position.distanceTo(target);
+    if (view === 'panel' || !(dist > 0.1)) {
+      if (camera instanceof PerspectiveCamera) {
+        camera.fov = FIN_PREVIEW_FOV;
+        camera.near = 0.1;
+        camera.far = 2000;
+        camera.updateProjectionMatrix();
+      }
+      const half = ((FIN_PREVIEW_FOV / 2) * Math.PI) / 180;
+      const fit = Math.min(
+        half,
+        Math.atan(Math.tan(half) * (size.width / Math.max(1, size.height))),
+      );
+      dist = (scene.radius / Math.sin(fit)) * 1.1;
+      target.set(...scene.center);
+      onExitPanel?.();
+    }
+    camera.position.copy(target).addScaledVector(direction, dist);
+    camera.up.set(...upForFinViewDirection(direction));
+    camera.lookAt(target);
+    orbit.update();
+    invalidate();
+    return null;
+  };
+
+  const margin = compact ? 44 : 56;
+  return (
+    <GizmoHelper alignment="bottom-right" margin={[margin, margin]}>
+      <FinViewcube onClick={snapToView} hand={hand} scale={compact ? 42 : 60} />
+    </GizmoHelper>
   );
 }
 
@@ -165,7 +359,6 @@ function SectionPlane({ scene, plane }: { scene: FinScene; plane: FinSectionPlan
 function PanelOutline({ panel }: { panel: FinPanelOutline }) {
   const geometry = useMemo(
     () =>
-      // Each side as its own segment: corner to next corner, round the loop.
       new BufferGeometry().setFromPoints(
         panel.corners.flatMap((p, i) => [
           new Vector3(...p),
@@ -182,12 +375,8 @@ function PanelOutline({ panel }: { panel: FinPanelOutline }) {
   );
 }
 
-// One meaning per colour (owner review): orange is for limits and warnings only, so a
-// panel the fin fits, the section planes and the tab's axis are quiet slate.
 const PANEL_FIT = '#8A9BB3';
 const PANEL_OVER = '#F97316';
-const SECTION_PLANE = '#8A9BB3';
-const SECTION_CUT = '#FDE047';
 
 /** A faint line along the tab's centre: the box's direction. */
 function TabAxis({
@@ -213,14 +402,20 @@ export function FinPreview3D({
   design,
   frameKey,
   view: wanted = 'side',
+  displayMode = 'shaded',
+  translucentTint = 'g10',
+  lightFollow = true,
   panel = null,
   sections = null,
   zebra = false,
+  viridis = false,
+  onExitPanel,
+  onThicknessRange,
   background = '#0A1424',
-  bladeColor = '#22D3EE',
-  tabColor = '#8A9BB3',
+  tabColor,
 }: FinPreview3DProps) {
-  const scene = useMemo(() => (design ? finScene(design, zebra) : null), [design, zebra]);
+  const fineMesh = zebra || viridis;
+  const scene = useMemo(() => (design ? finScene(design, fineMesh) : null), [design, fineMesh]);
   const stripes = useMemo(() => (zebra ? zebraTexture() : null), [zebra]);
   useEffect(() => () => stripes?.dispose(), [stripes]);
   useEffect(
@@ -230,8 +425,38 @@ export function FinPreview3D({
     },
     [scene],
   );
+  useEffect(() => {
+    if (scene && onThicknessRange) {
+      onThicknessRange(scene.minThicknessMm, scene.maxThicknessMm);
+    }
+  }, [scene, onThicknessRange]);
+
   const outward = finOutward(design?.hand ?? null);
   const view = wanted === 'panel' && !panel ? 'side' : wanted;
+  const hasSections = Boolean(sections && sections.length > 0);
+
+  // Per spec: Section function in Analysis always loads the Shaded view (unless Zebra/Viridis is on).
+  const effectiveShaderMode: FinDisplayMode | 'viridis' = viridis
+    ? 'viridis'
+    : hasSections
+      ? 'shaded'
+      : displayMode;
+
+  const cutColor = sectionCutColor({
+    mode: displayMode,
+    tint: translucentTint,
+    zebra,
+    viridis,
+    hasSections,
+  });
+
+  const resolvedTabColor =
+    tabColor ??
+    (effectiveShaderMode === 'g10'
+      ? '#B4C1BC'
+      : effectiveShaderMode === 'translucent'
+        ? '#CBD2CE'
+        : '#A8B1BC');
 
   return (
     <Canvas
@@ -241,50 +466,74 @@ export function FinPreview3D({
       aria-label="Fin 3D preview"
     >
       <color attach="background" args={[background]} />
-      <ambientLight intensity={0.45} />
-      {/* Key lights on both sides, so a right fin's outside face (−Y) shades like a left one's. */}
-      <directionalLight position={[60, 80, 120]} intensity={1} />
-      <directionalLight position={[60, -80, 120]} intensity={1} />
+      <ambientLight intensity={0.5} />
+      {/* Key lights on both sides for the tab and Zebra/standard meshes. */}
+      <directionalLight position={[60, 80, 120]} intensity={0.95} />
+      <directionalLight position={[60, -80, 120]} intensity={0.95} />
       <directionalLight position={[-80, 0, -40]} intensity={0.35} />
       {scene && (
         <>
-          {/* See-through while analysing, so the planes and cuts show through the fin. */}
-          <mesh geometry={scene.blade}>
-            {stripes ? (
-              <meshMatcapMaterial
-                key={sections ? 'zebra-clear' : 'zebra'}
-                matcap={stripes}
-                side={DoubleSide}
-                transparent={!!sections}
-                opacity={sections ? 0.5 : 1}
-                depthWrite={!sections}
+          {stripes ? (
+            <>
+              {hasSections && (
+                <mesh geometry={scene.blade} renderOrder={0}>
+                  <meshBasicMaterial
+                    colorWrite={false}
+                    depthWrite
+                    side={FrontSide}
+                    polygonOffset
+                    polygonOffsetFactor={1}
+                    polygonOffsetUnits={1}
+                  />
+                </mesh>
+              )}
+              <mesh geometry={scene.blade} renderOrder={hasSections ? 1 : 0}>
+                <meshMatcapMaterial
+                  key={hasSections ? 'zebra-clear' : 'zebra'}
+                  matcap={stripes}
+                  side={hasSections ? FrontSide : DoubleSide}
+                  transparent={hasSections}
+                  opacity={hasSections ? 0.5 : 1}
+                  depthWrite={!hasSections}
+                />
+              </mesh>
+            </>
+          ) : (
+            <ShaderBlade
+              scene={scene}
+              mode={effectiveShaderMode}
+              tint={translucentTint}
+              lightFollow={lightFollow}
+              translucentForSections={hasSections}
+            />
+          )}
+          {hasSections && (
+            <mesh geometry={scene.tab} renderOrder={0}>
+              <meshBasicMaterial
+                colorWrite={false}
+                depthWrite
+                side={FrontSide}
+                polygonOffset
+                polygonOffsetFactor={1}
+                polygonOffsetUnits={1}
               />
-            ) : (
-              <meshStandardMaterial
-                key={sections ? 'clear' : 'solid'}
-                color={bladeColor}
-                roughness={0.35}
-                side={DoubleSide}
-                transparent={!!sections}
-                opacity={sections ? 0.3 : 1}
-                depthWrite={!sections}
-              />
-            )}
-          </mesh>
-          <mesh geometry={scene.tab}>
+            </mesh>
+          )}
+          <mesh geometry={scene.tab} renderOrder={hasSections ? 1 : 0}>
             <meshStandardMaterial
-              key={sections ? 'clear' : 'solid'}
-              color={tabColor}
-              roughness={0.6}
-              transparent={!!sections}
-              opacity={sections ? 0.35 : 1}
-              depthWrite={!sections}
+              key={hasSections ? 'clear' : 'solid'}
+              color={resolvedTabColor}
+              roughness={0.55}
+              side={FrontSide}
+              transparent={hasSections}
+              opacity={hasSections ? 0.35 : 1}
+              depthWrite={!hasSections}
             />
           </mesh>
           {view !== 'panel' && <TabAxis from={scene.tabAxis[0]} to={scene.tabAxis[1]} />}
           {view === 'panel' && panel && <PanelOutline panel={panel} />}
           {sections?.map((p) => (
-            <SectionPlane key={p.axis} scene={scene} plane={p} />
+            <SectionCutLine key={p.axis} plane={p} color={cutColor} />
           ))}
           <Framer
             scene={scene}
@@ -292,6 +541,12 @@ export function FinPreview3D({
             outward={outward}
             view={view}
             panelAngle={panel?.angle ?? 0}
+          />
+          <ViewcubeRig
+            scene={scene}
+            hand={design?.hand ?? null}
+            view={view}
+            onExitPanel={onExitPanel}
           />
         </>
       )}

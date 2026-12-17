@@ -10,7 +10,14 @@ export {
   type FitBoard3DViewProps,
 } from './FitBoard3DView';
 export { FinPreview3D, type FinPreview3DProps } from './FinPreview3D';
-export type { FinPanelOutline, FinPreviewView, FinSectionPlane } from './fin-preview';
+export type {
+  FinDisplayMode,
+  FinPanelOutline,
+  FinPreviewView,
+  FinSectionPlane,
+  FinTranslucentTint,
+} from './fin-preview';
+export { sectionCutColor } from './fin-shader';
 export {
   FIN_PREVIEW_FOV,
   finCameraPosition,

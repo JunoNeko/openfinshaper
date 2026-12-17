@@ -68,7 +68,9 @@ import {
   SECTION_DEFAULT,
   SectionOverlay,
   useSectionCuts,
+  VIEW_DISPLAY_DEFAULT,
   type SectionState,
+  type ViewDisplayState,
 } from './SectionAnalysis';
 import { fmtArea, fmtLen, fmtThick, type LengthUnit } from '../format';
 import { panelOutline, usePanelFit } from './use-panel-fit';
@@ -155,6 +157,9 @@ function FitFinsIcon({ className }: { className?: string }) {
 function Preview({
   frameKey,
   view,
+  onView,
+  display,
+  onDisplay,
   section,
   onSection,
   onReset,
@@ -166,6 +171,9 @@ function Preview({
 }: {
   frameKey: string;
   view: FinPreviewView;
+  onView: (v: FinPreviewView) => void;
+  display: ViewDisplayState;
+  onDisplay: (next: ViewDisplayState) => void;
   /** The exports' minimum thickness (cm): the panel holds the fin as exported. */
   minThickness: number;
   section: SectionState;
@@ -182,6 +190,17 @@ function Preview({
   const cuts = useSectionCuts(design, section);
   const fit = usePanelFit(finStore, minThickness);
   const panel = useMemo(() => (fit ? panelOutline(fit) : null), [fit]);
+  const [thicknessRange, setThicknessRange] = useState<readonly [number, number] | null>(null);
+  const handleThicknessRange = useCallback((minMm: number, maxMm: number) => {
+    setThicknessRange((prev) =>
+      prev && Math.abs(prev[0] - minMm) < 1e-3 && Math.abs(prev[1] - maxMm) < 1e-3
+        ? prev
+        : [minMm, maxMm],
+    );
+  }, []);
+  const handleExitPanel = useCallback(() => {
+    onView('side');
+  }, [onView]);
   return (
     <div className="relative h-full overflow-hidden" aria-label="3D preview">
       <Suspense fallback={null}>
@@ -189,18 +208,28 @@ function Preview({
           design={design}
           frameKey={`${position}-${hand}-${frameKey}`}
           view={view}
+          displayMode={display.mode}
+          translucentTint={display.tint}
+          lightFollow={display.lightFollow}
           panel={panel}
-          // See-through only with a plane to see through to.
+          // See-through Shaded view when a section plane is active.
           sections={cuts?.planes?.length ? cuts.planes : null}
           zebra={section.on && section.zebra}
+          viridis={section.on && section.viridis}
+          onExitPanel={handleExitPanel}
+          onThicknessRange={handleThicknessRange}
         />
       </Suspense>
       <SectionOverlay
         state={section}
         onChange={onSection}
+        display={display}
+        onDisplayChange={onDisplay}
         onReset={onReset}
         cuts={cuts}
         units={units}
+        thicknessRange={thicknessRange}
+        panelFitSlot={<PanelFitTools view={view} onView={onView} minThickness={minThickness} />}
       />
       {(onOpenFitFins || (laminateSchedule && onOpenLaminateInfo)) && (
         <div className="absolute right-2 top-2 z-10 flex flex-col items-end gap-1.5">
@@ -621,7 +650,7 @@ function PanelFitTools({
         </div>
       </Tooltip>
       {on && (
-        <>
+        <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border/70 bg-background/85 px-1.5 py-1 backdrop-blur-sm">
           <Tooltip label="Tilt the panel to fit a canted blade (±45°)">
             <div className="w-32 text-sm">
               <DegField
@@ -632,7 +661,7 @@ function PanelFitTools({
             </div>
           </Tooltip>
           <FitToPanel store={finStore} minThickness={minThickness} />
-        </>
+        </div>
       )}
     </div>
   );
@@ -640,20 +669,10 @@ function PanelFitTools({
 
 /**
  * The 3D view's tools, in groups (owner review): Placement (tab, side, cant, position),
- * Toe, View. With a control section selected, its own cant and toe in place of the whole
+ * Toe. With a control section selected, its own cant and toe in place of the whole
  * fin's, and Placement hidden: it is the whole fin's, not greyed out.
  */
-function PlacementTools({
-  view,
-  onView,
-  units,
-  minThickness,
-}: {
-  view: FinPreviewView;
-  onView: (v: FinPreviewView) => void;
-  units: LengthUnit;
-  minThickness: number;
-}) {
+function PlacementTools({ units }: { units: LengthUnit }) {
   const position = useFinState(finStore, (s) => s.design?.position);
   const hand = useFinState(finStore, (s) => s.design?.hand);
   const toe = useFinState(finStore, (s) => s.design?.toe ?? 0);
@@ -721,17 +740,6 @@ function PlacementTools({
           </ToolGroup>
         </>
       )}
-      <ToolGroup title="View">
-        <Button
-          size="sm"
-          variant={view === 'above' ? 'selected' : 'outline'}
-          aria-pressed={view === 'above'}
-          onClick={() => onView(view === 'above' ? 'side' : 'above')}
-        >
-          View from above
-        </Button>
-        <PanelFitTools view={view} onView={onView} minThickness={minThickness} />
-      </ToolGroup>
     </>
   );
 }
@@ -1582,6 +1590,7 @@ export function FinApp() {
   }, []);
   const units = useMemo(() => finLengthUnit(settings), [settings]);
   const [view3d, setView3d] = useState<FinPreviewView>('side');
+  const [viewDisplay, setViewDisplay] = useState<ViewDisplayState>(VIEW_DISPLAY_DEFAULT);
   // The foil view's analysis: the other sections behind the foil (foil-analysis.ts).
   const [foilAnalysis, setFoilAnalysis] = useState<FoilAnalysis>(FOIL_ANALYSIS_DEFAULT);
   // A reference drawing behind the profile and the foil views, if one is showing (ghost.ts).
@@ -1798,18 +1807,14 @@ export function FinApp() {
           view="3d"
           slot={slotOf('3d')}
           onSwap={swap}
-          tools={
-            <PlacementTools
-              view={view3d}
-              onView={setView3d}
-              units={units}
-              minThickness={settings.exportMin}
-            />
-          }
+          tools={<PlacementTools units={units} />}
         >
           <Preview
             frameKey={`${sizeKey('3d')}-${resets}`}
             view={view3d}
+            onView={setView3d}
+            display={viewDisplay}
+            onDisplay={setViewDisplay}
             minThickness={settings.exportMin}
             section={section}
             onSection={setSection}

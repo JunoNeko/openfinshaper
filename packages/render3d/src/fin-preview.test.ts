@@ -10,6 +10,8 @@ import {
   finScene,
   zebraTexture,
 } from './fin-preview';
+import { sectionCutColor } from './fin-shader';
+import { upForFinViewDirection } from './FinViewcube';
 
 describe('finScene', () => {
   const d = defaultFinDesign('side', 'right');
@@ -32,8 +34,52 @@ describe('finScene', () => {
     }
   });
 
-  it('has normals for every vertex', () => {
-    expect(s.blade.getAttribute('normal').count).toBe(s.blade.getAttribute('position').count);
+  it('has normals, thickness, and planar ply offset for every vertex', () => {
+    const count = s.blade.getAttribute('position').count;
+    expect(s.blade.getAttribute('normal').count).toBe(count);
+    expect(s.blade.getAttribute('aThick').count).toBe(count);
+    expect(s.blade.getAttribute('aBladeY').count).toBe(count);
+    expect(s.minThicknessMm).toBeGreaterThan(0.5);
+    expect(s.maxThicknessMm).toBeGreaterThan(s.minThicknessMm + 3);
+  });
+});
+
+describe('3D display modes and view cube helpers', () => {
+  it('picks high-contrast section-cut colours for Shaded, Zebra, and Viridis', () => {
+    expect(
+      sectionCutColor({
+        mode: 'g10',
+        tint: 'g10',
+        zebra: false,
+        viridis: false,
+        hasSections: true,
+      }),
+    ).toBe('#22D3EE');
+    expect(
+      sectionCutColor({
+        mode: 'g10',
+        tint: 'g10',
+        zebra: true,
+        viridis: false,
+        hasSections: true,
+      }),
+    ).toBe('#FF3B6B');
+    expect(
+      sectionCutColor({
+        mode: 'g10',
+        tint: 'g10',
+        zebra: false,
+        viridis: true,
+        hasSections: true,
+      }),
+    ).toBe('#FFFFFF');
+  });
+
+  it('aligns TOP/BASE view-cube clicks with nose up (+X) and side clicks with +Z up', () => {
+    expect(upForFinViewDirection(new Vector3(0, 0, 1))).toEqual([1, 0, 0]);
+    expect(upForFinViewDirection(new Vector3(0, 0, -1))).toEqual([1, 0, 0]);
+    expect(upForFinViewDirection(new Vector3(0, 1, 0))).toEqual([0, 0, 1]);
+    expect(upForFinViewDirection(new Vector3(1, 0, 0))).toEqual([0, 0, 1]);
   });
 });
 

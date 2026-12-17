@@ -74,7 +74,7 @@ const hull2 = <P extends { x: number; y: number }>(pts: P[]): P[] => {
  * extruded across, so most points share a height with many others; any point that is
  * extreme in some direction is on its height's hull.
  */
-export const panelPoints = (mesh: FinMesh): Vert3[] => {
+export const panelPoints = (mesh: Pick<FinMesh, 'blade' | 'tab'>): Vert3[] => {
   const byZ = new Map<number, Vert3[]>();
   for (const m of [mesh.blade, mesh.tab]) {
     const p = m.positions;
