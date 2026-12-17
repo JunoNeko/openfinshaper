@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
-import { evalSurface, evalSurfaceDeriv, knotMultiplicities } from '../bspline-surface';
+import {
+  evalSurface,
+  evalSurfaceDeriv,
+  knotMultiplicities,
+  splitSurfaceU,
+} from '../bspline-surface';
 import { splineFromKnots } from '../bezier-spline';
 import { knot } from '../knot';
 import { vec2 } from '../vec2';
@@ -221,13 +226,96 @@ describe("the cap under the tip (round 4 testing: a flat on the keel's top edge)
       expect(topYs[i]!).toBeLessThanOrEqual(topYs[i - 1]! + 1e-5);
     }
 
-    // Export minimum (1.5875 mm): no step/ringing along the leading edge where taper meets
-    // the export minimum (inside face previously rang to -0.0195 mm).
-    const mExport = fitBladeSurface(d, { minThickness: 0.15875 });
-    expect(mExport.deviation).toBeLessThanOrEqual(BLADE_CI_TOLERANCE);
-    const leInsideRow = mExport.corners[2]!;
-    let minY = Infinity;
-    for (const p of mExport.surface.ctrl[leInsideRow]!) minY = Math.min(minY, p.y);
-    expect(minY).toBeGreaterThan(-0.0005);
+    // Export minimums thicker than the design tip (1.0 mm default & 1.5875 mm):
+    // smoothly lifting the taper avoids a C⁰ clamp kink before the tip, preventing
+    // B-spline ringing (90° normal inversions and concave dips under the top cap).
+    for (const exportMin of [0.1, 0.15875]) {
+      const mExport = fitBladeSurface(d, { minThickness: exportMin });
+      expect(mExport.deviation).toBeLessThanOrEqual(BLADE_DEFAULTS.tolerance);
+      const leInsideRow = mExport.corners[2]!;
+      let minY = Infinity;
+      for (const p of mExport.surface.ctrl[leInsideRow]!) minY = Math.min(minY, p.y);
+      expect(minY).toBeGreaterThan(-0.0005);
+
+      const [outStrip, , inStrip] = splitSurfaceU(mExport.surface);
+      for (const v of [0.92, 0.96, 0.985, 0.995, 1]) {
+        for (const f of [0.05, 0.2, 0.5, 0.8, 0.95]) {
+          const { point: pOut, du, dv } = evalSurfaceDeriv(outStrip!, f, v);
+          const pIn = evalSurface(inStrip!, 1 - f, v);
+          // Never dips thinner than the export minimum.
+          expect(pOut.y - pIn.y, `m=${exportMin} v=${v} f=${f}`).toBeGreaterThanOrEqual(
+            exportMin - 1e-4,
+          );
+          let nx = du.y * dv.z - du.z * dv.y;
+          let ny = du.z * dv.x - du.x * dv.z;
+          let nz = du.x * dv.y - du.y * dv.x;
+          const len = Math.hypot(nx, ny, nz);
+          if (ny < 0) {
+            nx = -nx;
+            ny = -ny;
+            nz = -nz;
+          }
+          // Outside normal slopes smoothly upward into the top cap (never flips negative).
+          expect(nz / len, `m=${exportMin} v=${v} f=${f}`).toBeGreaterThan(0);
+        }
+        // No flat-clamped shelf or micro-dip right beside LE (u=0..0.02) or TE (u=0.98..1).
+        let prevLe = evalSurface(outStrip!, 0, v).y;
+        let prevTe = evalSurface(outStrip!, 1, v).y;
+        for (let k = 1; k <= 20; k++) {
+          const f = (0.02 * k) / 20;
+          const yLe = evalSurface(outStrip!, f, v).y;
+          const yTe = evalSurface(outStrip!, 1 - f, v).y;
+          expect(yLe, `LE dip m=${exportMin} v=${v} f=${f}`).toBeGreaterThanOrEqual(prevLe - 1e-6);
+          expect(yTe, `TE dip m=${exportMin} v=${v} f=${f}`).toBeGreaterThanOrEqual(prevTe - 1e-6);
+          prevLe = yLe;
+          prevTe = yTe;
+        }
+      }
+      // Corner normals at (u = 0, v = 1) and (u = 1, v = 1) must stay continuous with
+      // v = 0.995 rather than flipping 110°+ downward into a CAD display-mesh split.
+      const mid = evalSurfaceDeriv(outStrip!, 0.5, 0.5);
+      const across = evalSurface(inStrip!, 0.5, 0.5);
+      const mnx = mid.du.y * mid.dv.z - mid.du.z * mid.dv.y;
+      const mny = mid.du.z * mid.dv.x - mid.du.x * mid.dv.z;
+      const mnz = mid.du.x * mid.dv.y - mid.du.y * mid.dv.x;
+      const orient =
+        mnx * (mid.point.x - across.x) +
+          mny * (mid.point.y - across.y) +
+          mnz * (mid.point.z - across.z) >
+        0
+          ? 1
+          : -1;
+      const unitNormal = (s: typeof outStrip, u: number, v: number) => {
+        const { du, dv } = evalSurfaceDeriv(s!, u, v);
+        const nx = orient * (du.y * dv.z - du.z * dv.y);
+        const ny = orient * (du.z * dv.x - du.x * dv.z);
+        const nz = orient * (du.x * dv.y - du.y * dv.x);
+        const len = Math.hypot(nx, ny, nz);
+        return { x: nx / len, y: ny / len, z: nz / len };
+      };
+      for (const [label, strip, u] of [
+        ['outLE', outStrip, 0],
+        ['outTE', outStrip, 1],
+        ['inLE', inStrip, 1],
+      ] as const) {
+        const nPrev = unitNormal(strip, u, 0.995);
+        const nTop = unitNormal(strip, u, 1);
+        const cosAng = nPrev.x * nTop.x + nPrev.y * nTop.y + nPrev.z * nTop.z;
+        expect(nTop.z, `${label} nz m=${exportMin}`).toBeGreaterThan(0);
+        expect(cosAng, `${label} continuity m=${exportMin}`).toBeGreaterThan(
+          Math.cos(Math.PI / 12),
+        );
+      }
+      // At the top cap (v = 1), the outside face arches smoothly rather than squaring
+      // off into a flat-topped "top-hat" rectangle with steep walls at u = 0.01 / u = 0.99.
+      const capLe = evalSurface(outStrip!, 0, 1).y;
+      const capTe = evalSurface(outStrip!, 1, 1).y;
+      const capMid = evalSurface(outStrip!, 0.5, 1).y;
+      const capRise = capMid - (capLe + capTe) / 2;
+      const leStep = evalSurface(outStrip!, 0.01, 1).y - capLe;
+      const teStep = evalSurface(outStrip!, 0.99, 1).y - capTe;
+      expect(leStep).toBeLessThan(capRise * 0.45);
+      expect(teStep).toBeLessThan(capRise * 0.25);
+    }
   });
 });

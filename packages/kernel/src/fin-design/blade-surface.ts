@@ -66,6 +66,7 @@ import {
   type FinLaminate,
   type PreparedBlade,
 } from './blade';
+import { smoothBladeOf } from './smooth-blade';
 import type { FinDesign } from './fin-design';
 
 export interface BladeSurfaceOptions {
@@ -381,7 +382,20 @@ export const fitBladeSurface = (
 ): BladeSurfaceModel => {
   const o = { ...BLADE_DEFAULTS, ...opts };
   const b = prepareBlade(d, o.laminate, o.minThickness);
-  const topZ = bladeTop(b, o.tipGap);
+  let topZ = bladeTop(b, o.tipGap);
+  // When the smooth blade's top sliver (s = 1) sits above `topZ` (e.g. a tip line placed
+  // close to a rounded tip so the s = 1 sliver is shorter than FIN_TIP_CAP), stopping below
+  // s = 1 slices across the leading edge's vertical round nose, leaving a small corner step
+  // on the tip cap. Raise `topZ` to just under (0.5 µm below) the s = 1 sliver whenever a
+  // clean cap (≥ 0.2 mm) remains: staying 0.5 µm below s = 1 keeps a tiny positive foil
+  // slope at the leading-edge corner so `S_u × S_v` never flips 110°+ and causes a CAD
+  // display-mesh split right beside the corner.
+  const sb = smoothBladeOf(b);
+  const sliverZ = Math.max(sb.point(1, 0).y, sb.point(1, 1).y) - 5e-5;
+  if (sliverZ > topZ && sliverZ < b.depth - 1e-4) {
+    const ch = chordAt(b, sliverZ);
+    if (ch.leading - ch.trailing >= 0.02) topZ = sliverZ;
+  }
   let rows = o.rows;
   let stations = o.stations;
   let best: BladeSurfaceModel | null = null;

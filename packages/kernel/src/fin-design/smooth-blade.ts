@@ -1162,8 +1162,29 @@ export const smoothBladeOf = (b: PreparedBlade): SmoothBlade => {
     return [o, n, share];
   };
   const etaAt = (s: number) => eta.at(s * SPINE_SAMPLES);
-  /** The thickness curve less the minimum, η along the fin. */
-  const curve = (e: number) => Math.max(0, taperAt(e) - m);
+  /**
+   * The thickness curve less the minimum, η along the fin. When an export minimum `m`
+   * exceeds the taper's tip thickness `tEnd`, a hard `max(0, taper − m)` clamp hits 0
+   * before the tip with a C⁰ kink, leaving a flat slab at the tip and causing B-spline
+   * ringing (inverted normals) in STEP exports. Instead, smoothly lift the taper from
+   * 0 at the base to `m − tEnd` at the tip so thickness meets `m` smoothly at η = 1.
+   */
+  const tBase = taperAt(0);
+  const tEnd = taperAt(1);
+  const deficit = m - tEnd;
+  const taperSpan = tBase - tEnd;
+  const liftPower =
+    deficit > 1e-9 && taperSpan > deficit
+      ? Math.max(1, Math.min(3, (0.5 * taperSpan) / deficit))
+      : 1;
+  const curve = (e: number) => {
+    const t = taperAt(e);
+    if (!(deficit > 1e-9)) return Math.max(0, t - m);
+    if (!(tBase > m) || !(taperSpan > 1e-9)) return 0;
+    const alpha = Math.max(0, (t - tEnd) / taperSpan);
+    const lift = deficit * Math.pow(Math.max(0, 1 - alpha), liftPower);
+    return Math.max(0, t - m + lift);
+  };
   // The thickness: the curve read along the fin (η), to the tip point. Past the tip line
   // the rows close up to the tip point, the tip foil along them shrinking with them (owner
   // proposal), and no row is thicker for its length than the tip foil on the tip line
@@ -1225,14 +1246,21 @@ export const smoothBladeOf = (b: PreparedBlade): SmoothBlade => {
       : tip.thickness > 0
         ? Math.min(1, Math.max(0, tipThick[0]! / tip.thickness))
         : 1;
-  /** Extra thickness Δt = c·g(f, r) − f·scale(s) added past the tip line to prevent a concave neck. */
+  /**
+   * Extra thickness Δt = c·g(f, r) − f·scale(s) added past the tip line to prevent a concave
+   * neck where the foil and row close together. Faded smoothly as r → 0 by r² / (r² + 0.04)
+   * because the bare harmonic boost 1/(1/f + 1/r − 1) converges to a square top-hat step
+   * function as r → 0, which created sharp vertical corner steps on the 1 mm tip cap in STEP.
+   */
   const extraThickness = (s: number, f: number): number => {
     const k = scale(s);
     if (s <= sTip || !(t0 > 0) || !(f > 0 && f < 1)) return 0;
     const c = carried(s);
     const r = k / c;
     if (!(r > 0 && r < 1)) return 0;
-    return (c * f * r * (1 - f) * (1 - r)) / (f + r - f * r);
+    const r2 = r * r;
+    const fade = r2 / (r2 + 0.04);
+    return ((c * f * r * (1 - f) * (1 - r)) / (f + r - f * r)) * fade;
   };
   // Smooth perimeter edge-lift continuation past the tip line: when the tip foil has a
   // lifted leading or trailing edge (o = n ≠ 0 at u = 0 or u = 1), multiplying (o, n) by

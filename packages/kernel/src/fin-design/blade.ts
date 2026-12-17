@@ -739,6 +739,61 @@ const fitFace = (
 };
 
 /**
+ * Find the layout boundary point at height `h` nearest to `(xTarget, h)` so `bladeSection`
+ * samples `u ∈ [0, 1]` strictly across `smoothMap`'s own horizontal span `[mapLead, mapTrail]`.
+ * Without this, a 0.001–0.005 mm discrepancy between the cubic Bezier outline and the 64-row
+ * `smoothMap` spline either clamps stations `0..0.0006` flat onto `u = 0` (leaving a pinched
+ * slit/crease near the tip) or snaps `u = 0.998 → 1` on the last station (a sharp corner hook
+ * on the tip cap).
+ */
+const boundaryPointAtHeight = (
+  sb: ReturnType<typeof smoothBladeOf>,
+  xTarget: number,
+  h: number,
+  edgeU: 0 | 1,
+): { s: number; u: number; x: number } | null => {
+  const near = sb.nearest(xTarget, h);
+  const topY = sb.point(1, edgeU).y;
+  // Normal side edge (u = 0 or u = 1): solve sb.point(s, edgeU).y = h locally around near.s.
+  if (h <= topY + 1e-9) {
+    let s = Math.min(1, Math.max(0, near.s));
+    const eps = 1e-6;
+    for (let it = 0; it < 20; it++) {
+      const y = sb.point(s, edgeU).y;
+      const err = y - h;
+      if (Math.abs(err) < 1e-11) break;
+      const sLo = Math.max(0, s - eps);
+      const sHi = Math.min(1, s + eps);
+      const dy = (sb.point(sHi, edgeU).y - sb.point(sLo, edgeU).y) / (sHi - sLo || 1);
+      if (!(Math.abs(dy) > 1e-12)) break;
+      s = Math.min(1, Math.max(0, s - err / dy));
+    }
+    const p = sb.point(s, edgeU);
+    if (Math.abs(p.y - h) < 1e-5 && Math.abs(p.x - xTarget) < 0.05) {
+      return { s, u: edgeU, x: p.x };
+    }
+  }
+  // Above the edge's end (on the sliver s = 1): solve sb.point(1, u).y = h locally around near.u.
+  let u = Math.min(1, Math.max(0, near.u));
+  const eps = 1e-6;
+  for (let it = 0; it < 20; it++) {
+    const y = sb.point(1, u).y;
+    const err = y - h;
+    if (Math.abs(err) < 1e-11) break;
+    const uLo = Math.max(0, u - eps);
+    const uHi = Math.min(1, u + eps);
+    const dy = (sb.point(1, uHi).y - sb.point(1, uLo).y) / (uHi - uLo || 1);
+    if (!(Math.abs(dy) > 1e-12)) break;
+    u = Math.min(1, Math.max(0, u - err / dy));
+  }
+  const p = sb.point(1, u);
+  if (Math.abs(p.y - h) < 1e-5 && Math.abs(p.x - xTarget) < 0.05) {
+    return { s: 1, u, x: p.x };
+  }
+  return null;
+};
+
+/**
  * The horizontal section of the blade at height `h` (cm above the tab top): the smooth
  * blade (smooth-blade.ts) cut level, for what is measured or fitted at a height: the
  * placement checks, the foil analysis's cuts and the STEP surface. Each station's profile
@@ -750,44 +805,68 @@ export const bladeSection = (
   stations: readonly number[] = DEFAULT_CHORD_STATIONS,
 ): BladeSection => {
   const { leading, trailing } = chordAt(b, h);
+  const chord = leading - trailing;
   const sb = smoothBladeOf(b);
+  const mapLE = boundaryPointAtHeight(sb, leading, h, 0);
+  const mapTE = boundaryPointAtHeight(sb, trailing, h, 1);
+  // Keep boundary alignment strictly local to each edge (within EDGE_BLEND of the chord)
+  // and bounded to < 2% of the chord so xQuery stays strictly monotonic and sharp edge
+  // corners or hooks never carry an offset across the blade's interior.
+  const EDGE_BLEND = 0.05;
+  const maxOffset = chord * 0.02;
+  const dLE = mapLE && Math.abs(mapLE.x - leading) < maxOffset ? mapLE.x - leading : 0;
+  const dTE = mapTE && Math.abs(mapTE.x - trailing) < maxOffset ? mapTE.x - trailing : 0;
+  const useLE = mapLE !== null && Math.abs(mapLE.x - leading) < maxOffset;
+  const useTE = mapTE !== null && Math.abs(mapTE.x - trailing) < maxOffset;
   const outside: Vert3[] = [];
   const inside: Vert3[] = [];
   let hint: { s: number; u: number } | null = null;
   for (const u of stations) {
     const x = leading + (trailing - leading) * u;
-    const found: { s: number; u: number } = sb.nearest(x, h, hint);
-    hint = found;
-    // An end of the cut is on the outline, so on the blade's edge: exactly the minimum,
-    // onto whichever side of the layout it is nearest (the leading or trailing edge, or
-    // the last row). Snapped onto the last row whenever near it, an end near the tip point
-    // (where the rows close up, past the tip line) was carried to the tip point, a jog in
-    // the exported edge (owner testing, eggplant.fin.json).
-    const onSide = !(u > 0 && u < 1);
-    const toTop = 1 - found.s;
-    let at = found;
-    if (onSide) {
-      // Compare physical distance to each nearby layout boundary rather than raw parameter
-      // units: near the tip a row is only ~1 mm wide while s spans the whole fin depth.
-      const distTo = (s: number, uu: number) => {
-        const p = sb.point(s, uu);
-        return Math.hypot(p.x - x, p.y - h);
-      };
-      let bestDist = Infinity;
-      const consider = (s: number, uu: number) => {
-        const d = distTo(s, uu);
-        if (d < bestDist) {
-          bestDist = d;
-          at = { s, u: uu };
-        }
-      };
-      if (toTop < 0.02) consider(1, found.u);
-      if (found.u < 0.02) consider(found.s, 0);
-      if (found.u > 0.98) consider(found.s, 1);
+    const wLE = u < EDGE_BLEND ? 1 - smoother(u / EDGE_BLEND) : 0;
+    const wTE = u > 1 - EDGE_BLEND ? 1 - smoother((1 - u) / EDGE_BLEND) : 0;
+    const xQuery = x + dLE * wLE + dTE * wTE;
+    let at: { s: number; u: number };
+    if (u <= 0 && useLE) {
+      at = { s: mapLE.s, u: mapLE.u };
+      hint = at;
+    } else if (u >= 1 && useTE) {
+      at = { s: mapTE.s, u: mapTE.u };
+      hint = at;
+    } else {
+      const found: { s: number; u: number } = sb.nearest(xQuery, h, hint);
+      hint = found;
+      // An end of the cut is on the outline, so on the blade's edge: exactly the minimum,
+      // onto whichever side of the layout it is nearest (the leading or trailing edge, or
+      // the last row). Snapped onto the last row whenever near it, an end near the tip point
+      // (where the rows close up, past the tip line) was carried to the tip point, a jog in
+      // the exported edge (owner testing, eggplant.fin.json).
+      const onSide = !(u > 0 && u < 1);
+      const toTop = 1 - found.s;
+      at = found;
+      if (onSide) {
+        // Compare physical distance to each nearby layout boundary rather than raw parameter
+        // units: near the tip a row is only ~1 mm wide while s spans the whole fin depth.
+        const distTo = (s: number, uu: number) => {
+          const p = sb.point(s, uu);
+          return Math.hypot(p.x - xQuery, p.y - h);
+        };
+        let bestDist = Infinity;
+        const consider = (s: number, uu: number) => {
+          const d = distTo(s, uu);
+          if (d < bestDist) {
+            bestDist = d;
+            at = { s, u: uu };
+          }
+        };
+        if (toTop < 0.02) consider(1, found.u);
+        if (found.u < 0.02) consider(found.s, 0);
+        if (found.u > 0.98) consider(found.s, 1);
+      }
     }
     const f = sb.faces(at.s, at.u);
     // Each station where it belongs along the cut: the layout's edge can stray from the
-    // outline by a fraction of a millimetre at a raised rear's corner.
+    // outline by a fraction of a millimetre at a raised rear's corner or near the tip.
     const dx = x - sb.point(at.s, at.u).x;
     outside.push({ x: f.outside.x + dx, y: f.outside.y, z: h });
     inside.push({ x: f.inside.x + dx, y: f.inside.y, z: h });
