@@ -37,7 +37,8 @@ import {
   type FinPosition,
 } from '@openshaper/kernel';
 import type { FinPreviewView } from '@openshaper/render3d';
-import type { FinStart } from '@openshaper/store';
+import type { FinStart, FinState } from '@openshaper/store';
+import type { StoreApi } from 'zustand/vanilla';
 import { Button, Menu, MenuBar, Tooltip, type MenuItem } from '@openshaper/ui';
 import { AlertTriangle, Maximize2, RotateCcw, RotateCw, Settings } from 'lucide-react';
 import {
@@ -46,9 +47,11 @@ import {
   Suspense,
   useContext,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import { DegField, LenField } from '../components/fields';
@@ -127,12 +130,7 @@ const FinPreview3D = lazy(() =>
 /** Diagonal blue-and-white surfboard badge for launching the Fit Fins overlay from the 3D view. */
 function FitFinsIcon({ className }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 28 28"
-      fill="none"
-      className={className}
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
       <rect
         x="1"
         y="1"
@@ -1097,7 +1095,7 @@ function FileButtons({
   onImported,
 }: {
   onSave: () => void;
-  onOpened: () => void;
+  onOpened: (fileName?: string) => void;
   onImported: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -1111,7 +1109,8 @@ function FileButtons({
     if (!file) return;
     try {
       finStore.getState().load(await readFinFile(file));
-      onOpened();
+      const cleanName = file.name.replace(/\.fin\.json$/i, '').replace(/\.json$/i, '');
+      onOpened(cleanName || undefined);
       setProblem(null);
     } catch (e) {
       setProblem((e as Error).message);
@@ -1344,6 +1343,8 @@ function ExportMenu({
 interface SaveRequest {
   readonly format: FinFormat;
   readonly laminate?: FinLaminate;
+  /** Optional continuation invoked right after the files finish saving. */
+  readonly onSaved?: () => void;
 }
 
 const SAVE_TITLES: Record<FinFormat, string> = {
@@ -1361,11 +1362,13 @@ function FinSaveDialog({
   request,
   pair,
   minThickness,
+  onFinSaved,
   onClose,
 }: {
   request: SaveRequest;
   pair: boolean;
   minThickness: number;
+  onFinSaved?: (savedDesign: FinDesign, stem?: string) => void;
   onClose: () => void;
 }) {
   const [design] = useState(() => finStore.getState().design!);
@@ -1391,9 +1394,16 @@ function FinSaveDialog({
             ? 'The profile at full size, front on the left. A left and a right fin share it.'
             : undefined
       }
-      onSave={async (names, folder) =>
-        writeFiles(await finFiles(design, format, names, pair, { laminate, minThickness }), folder)
-      }
+      onSave={async (names, folder) => {
+        await writeFiles(
+          await finFiles(design, format, names, pair, { laminate, minThickness }),
+          folder,
+        );
+        if (format === 'fin') {
+          onFinSaved?.(design, names[0]);
+        }
+        request.onSaved?.();
+      }}
       onClose={onClose}
     />
   );
@@ -1420,22 +1430,103 @@ function FlexDialogHost({
   );
 }
 
+/** Human-readable display label for the currently open fin design. */
+const formatFinDisplayName = (design: FinDesign | null): string => {
+  if (!design) return 'Current fin';
+  const isCanard = design.base === 'fcs-single' || design.base === 'futures-canard';
+  if (isCanard) return design.hand ? `Canard (${design.hand})` : 'Canard';
+  if (design.position === 'centre') return 'Centre fin';
+  if (design.position === 'quad-rear') {
+    return design.hand ? `Quad rear (${design.hand})` : 'Quad rear';
+  }
+  return design.hand ? `Side fin (${design.hand})` : 'Side fin';
+};
+
+/**
+ * Subscribe to the fin design for Fit Fins Live Edit: immediate on settled edits
+ * (inputs, buttons, undo/redo, drag release) and throttled during pointer drags so
+ * floating 3D previews update smoothly without rebuilding on every pointer move.
+ */
+function useLiveFinDesign(store: StoreApi<FinState>, throttleMs = 100): FinDesign | null {
+  const currentRef = useRef<FinDesign | null>(store.getState().design);
+  const lastEmitRef = useRef<number>(0);
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const emit = (next: FinDesign | null) => {
+        if (next === currentRef.current) return;
+        currentRef.current = next;
+        lastEmitRef.current = Date.now();
+        onStoreChange();
+      };
+      const unsub = store.subscribe((s) => {
+        if (!s.editing) {
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          emit(s.design);
+          return;
+        }
+        if (s.design === currentRef.current) return;
+        const elapsed = Date.now() - lastEmitRef.current;
+        if (elapsed >= throttleMs) {
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          emit(s.design);
+        } else if (timer === null) {
+          timer = setTimeout(() => {
+            timer = null;
+            emit(store.getState().design);
+          }, throttleMs - elapsed);
+        }
+      });
+      return () => {
+        if (timer !== null) clearTimeout(timer);
+        unsub();
+      };
+    },
+    [store, throttleMs],
+  );
+
+  const getSnapshot = () => {
+    const s = store.getState();
+    if (!s.editing) currentRef.current = s.design;
+    return currentRef.current;
+  };
+
+  return useSyncExternalStore(subscribe, getSnapshot, () => store.getState().design);
+}
+
 function FitFinsOverlayHost({
   units,
+  activeFinNameOverride,
+  cleanDesign,
+  onLoadFinIntoEditor,
+  onRequestSaveThenLoad,
   onClose,
 }: {
   units: LengthUnit;
+  activeFinNameOverride: string | null;
+  cleanDesign: FinDesign | null;
+  onLoadFinIntoEditor: (design: FinDesign, name: string) => void;
+  onRequestSaveThenLoad: (onSaved: () => void) => void;
   onClose: () => void;
 }) {
-  const design = useFinState(finStore, (s) => s.design);
-  const name = design
-    ? (defaultStems(design, false, false, 'fin')[0] ?? POSITION_LABEL[design.position])
-    : 'Current fin';
+  const design = useLiveFinDesign(finStore);
+  const name = activeFinNameOverride ?? formatFinDisplayName(design);
+  const dirty = design !== null && design !== cleanDesign;
   return (
     <FitFinsOverlay
       activeFin={design}
       activeFinName={name}
+      activeFinDirty={dirty}
       initialUnits={units}
+      onLoadFinIntoEditor={onLoadFinIntoEditor}
+      onRequestSaveThenLoad={onRequestSaveThenLoad}
       onClose={onClose}
     />
   );
@@ -1513,6 +1604,8 @@ export function FinApp() {
   const [panelSetupOpen, setPanelSetupOpen] = useState(false);
   const [flexOpen, setFlexOpen] = useState(false);
   const [fitFinsOpen, setFitFinsOpen] = useState(false);
+  const [fitLoadedFinName, setFitLoadedFinName] = useState<string | null>(null);
+  const [cleanDesign, setCleanDesign] = useState<FinDesign | null>(null);
   const save = useCallback(() => {
     if (finStore.getState().design) setSaving({ format: 'fin' });
   }, []);
@@ -1521,6 +1614,13 @@ export function FinApp() {
   // (the twin fin and keel are side fins, like the default).
   const [starts, setStarts] = useState(0);
   const ready = useFinAutosave(finStore);
+  const initialCleanSet = useRef(false);
+  useEffect(() => {
+    if (ready && !initialCleanSet.current) {
+      initialCleanSet.current = true;
+      setCleanDesign(finStore.getState().design);
+    }
+  }, [ready]);
   const [order, setOrder] = useState<FinViewOrder>(readViewOrder);
   const swap = useCallback((slot: number) => {
     setOrder((o) => {
@@ -1531,10 +1631,30 @@ export function FinApp() {
   }, []);
   const slotOf = (view: FinView) => order.indexOf(view);
   // A different fin is offered its own file names again.
-  const restart = () => {
+  const restart = (openedName?: string) => {
     forgetSavedNames();
+    setFitLoadedFinName(openedName ?? null);
+    setCleanDesign(finStore.getState().design);
     setStarts((n) => n + 1);
   };
+  const loadFinFromFit = useCallback((design: FinDesign, name: string) => {
+    finStore.getState().load(design);
+    forgetSavedNames();
+    setFitLoadedFinName(name);
+    setCleanDesign(finStore.getState().design);
+    setStarts((n) => n + 1);
+  }, []);
+  const handleFinSaved = useCallback((savedDesign: FinDesign, stem?: string) => {
+    setCleanDesign(savedDesign);
+    if (stem) setFitLoadedFinName(stem);
+  }, []);
+  const saveThenLoadFromFit = useCallback((onSaved: () => void) => {
+    if (finStore.getState().design) {
+      setSaving({ format: 'fin', onSaved });
+    } else {
+      onSaved();
+    }
+  }, []);
   // Re-fit a view's canvas when it moves between the large pane and a small one.
   const sizeKey = (view: FinView) => `${order[0] === view ? 'large' : 'small'}-${starts}`;
 
@@ -1709,14 +1829,6 @@ export function FinApp() {
           onClose={() => setLaminateInfoOpen(false)}
         />
       )}
-      {saving && (
-        <FinSaveDialog
-          request={saving}
-          pair={pair}
-          minThickness={settings.exportMin}
-          onClose={() => setSaving(null)}
-        />
-      )}
       {panelSetupOpen && (
         <PanelSetupDialog
           units={units}
@@ -1733,7 +1845,23 @@ export function FinApp() {
         />
       )}
       {fitFinsOpen && (
-        <FitFinsOverlayHost units={units} onClose={() => setFitFinsOpen(false)} />
+        <FitFinsOverlayHost
+          units={units}
+          activeFinNameOverride={fitLoadedFinName}
+          cleanDesign={cleanDesign}
+          onLoadFinIntoEditor={loadFinFromFit}
+          onRequestSaveThenLoad={saveThenLoadFromFit}
+          onClose={() => setFitFinsOpen(false)}
+        />
+      )}
+      {saving && (
+        <FinSaveDialog
+          request={saving}
+          pair={pair}
+          minThickness={settings.exportMin}
+          onFinSaved={handleFinSaved}
+          onClose={() => setSaving(null)}
+        />
       )}
     </div>
   );

@@ -10,6 +10,8 @@ export {
 } from './fin-store';
 export {
   createFitBoardStore,
+  designFinRole,
+  isLiveFinSlot,
   prepopulateBoardWithFin,
   type BoardSourceFormat,
   type BoardSourceMeta,

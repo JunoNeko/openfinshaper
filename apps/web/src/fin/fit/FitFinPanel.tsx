@@ -31,7 +31,7 @@ import {
   type PlugCant,
   type PlugCantGroup,
 } from '@openshaper/kernel';
-import type { FitBoardState } from '@openshaper/store';
+import { designFinRole, isLiveFinSlot, type FitBoardState } from '@openshaper/store';
 import { Button, Checkbox, Panel, PanelBody, PanelHeader, PanelTitle } from '@openshaper/ui';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
@@ -90,28 +90,69 @@ function FinInspector({
   index,
   spec,
   group,
+  isLive,
+  floating,
+  fcsPlugCant,
   pairDistanceCm,
   onChange,
+  onLiveEdit,
 }: {
   store: StoreApi<FitBoardState>;
   units: LengthUnit;
   index: number;
   spec: FinSpec;
   group: FinGroup | undefined;
+  isLive: boolean;
+  floating: boolean;
+  fcsPlugCant: number | null;
   pairDistanceCm: number | null;
   onChange: () => void;
+  onLiveEdit?: () => void;
 }) {
   const patch = (p: Partial<FinSpec>) => store.getState().updateFin(index, p);
   return (
     <div className="space-y-1.5 rounded-md border border-border px-2.5 py-2 text-xs">
-      <div className="font-medium text-muted-foreground">{finName(spec.side, group)}</div>
-      <div className="flex items-center gap-2">
-        {spec.design && <FinThumb design={spec.design} className="h-8 w-10" />}
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium text-muted-foreground">{finName(spec.side, group)}</span>
+        {isLive && (
+          <span
+            title="Edits in OpenFinShaper update this fin live"
+            className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+            Live in editor
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-1.5">
+        {spec.design && <FinThumb design={spec.design} className="h-8 w-10 shrink-0" />}
         <span className="min-w-0 flex-1 truncate">{finLabel(spec)}</span>
+        {spec.design && onLiveEdit && (
+          <Button
+            size="sm"
+            variant={isLive && floating ? 'selected' : 'outline'}
+            onClick={onLiveEdit}
+            title={
+              isLive
+                ? floating
+                  ? 'Maximize Fit Fins'
+                  : 'Float Fit Fins to live-edit this fin'
+                : 'Load this fin into OpenFinShaper for live editing'
+            }
+            className="px-2"
+          >
+            {isLive && floating ? 'Maximize' : 'Live edit'}
+          </Button>
+        )}
         <Button size="sm" variant="secondary" onClick={onChange}>
           Change
         </Button>
       </div>
+      {isLive && fcsPlugCant !== null && (
+        <p className="rounded bg-muted/40 px-2 py-1 text-[11px] text-muted-foreground">
+          Cant is controlled by the board’s FCS plug ({fcsPlugCant}°).
+        </p>
+      )}
       <LenField
         label="Fin dot from tail"
         valueCm={spec.trailingFromTail}
@@ -169,7 +210,11 @@ function PlugCants({ store }: { store: StoreApi<FitBoardState> }) {
         groups.includes('side') &&
         row(
           'front',
-          groups.includes('rear') ? 'Front plugs' : groups.includes('canard') ? 'Twin plugs' : 'Side plugs',
+          groups.includes('rear')
+            ? 'Front plugs'
+            : groups.includes('canard')
+              ? 'Twin plugs'
+              : 'Side plugs',
         )}
       {fcs && groups.includes('rear') && row('rear', 'Rear plugs')}
       {fcs && groups.includes('centre') && (
@@ -184,20 +229,22 @@ export function FitFinPanel({
   units,
   activeFin,
   activeFinName,
+  floating = false,
+  onLiveEdit,
 }: {
   store: StoreApi<FitBoardState>;
   units: LengthUnit;
   activeFin: FinDesign | null;
   activeFinName: string;
+  floating?: boolean;
+  onLiveEdit?: (slotIndex: number) => void;
 }) {
   const board = useSyncExternalStore(store.subscribe, () => store.getState().board);
   const selectedFin = useSyncExternalStore(store.subscribe, () => store.getState().selectedFin);
+  const liveFinIndex = useSyncExternalStore(store.subscribe, () => store.getState().liveFinIndex);
   const [choosing, setChoosing] = useState<null | 'set' | 'fin'>(null);
 
-  const problems = useMemo(
-    () => (board ? cavityProblems(board, finCavities(board)) : []),
-    [board],
-  );
+  const problems = useMemo(() => (board ? cavityProblems(board, finCavities(board)) : []), [board]);
   const resolved = useMemo(() => (board ? resolveFins(board) : []), [board]);
 
   if (!board) return null;
@@ -213,6 +260,27 @@ export function FitFinPanel({
   const set = finSetOf(cfg);
   const groups = finGroups(cfg.setup);
   const twinzer = groups.includes('canard');
+  const activeRoleMissing = Boolean(
+    activeFin &&
+    liveFinIndex === null &&
+    cfg.setup !== 'none' &&
+    !groups.includes(designFinRole(activeFin)),
+  );
+  const selectedFcsPlugCant = (() => {
+    if (selectedFin == null) return null;
+    const spec = cfg.fins[selectedFin];
+    const group = groups[selectedFin];
+    if (!spec || spec.side === 0) return null;
+    const isFcs = cfg.system === 'fcs-ii' || cfg.system === 'fcs-x2';
+    if (group === 'canard') {
+      if ((cfg.canardBox ?? 'fcs-single') !== 'fcs-single') return null;
+      return cfg.plugCant?.canard ?? DEFAULT_CANARD_PLUG_CANT;
+    }
+    if (!isFcs) return null;
+    if (group === 'rear') return cfg.plugCant?.rear ?? 5;
+    if (group === 'side') return cfg.plugCant?.front ?? 5;
+    return null;
+  })();
 
   const systemSel = (
     <SelectBox
@@ -277,23 +345,41 @@ export function FitFinPanel({
               />
               Symmetrical (mirror port/starboard edits)
             </label>
+            {activeRoleMissing && (
+              <p className="rounded-md border border-border/80 bg-muted/30 px-2 py-1.5 text-[11px] leading-snug text-muted-foreground">
+                <strong className="text-foreground">{activeFinName}</strong> wasn’t auto-mounted
+                because this {FIN_SETUP_LABELS[cfg.setup].toLowerCase()} board has no matching slot.
+                Switch setup or pick a slot to edit.
+              </p>
+            )}
             <div className="flex flex-wrap gap-1">
-              {cfg.fins.map((f, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => store.getState().selectFin(selectedFin === i ? null : i)}
-                  className={`flex min-w-8 items-center justify-center rounded px-2 py-0.5 text-xs font-medium transition-colors ${
-                    selectedFin === i
-                      ? 'bg-[#F59E0B] text-[#07101C]'
-                      : 'border border-border text-muted-foreground hover:text-foreground'
-                  }`}
-                  title={`${finName(f.side, groups[i])}: ${finLabel(f)}`}
-                >
-                  {sideLabel(f.side)[0]}
-                  {i + 1}
-                </button>
-              ))}
+              {cfg.fins.map((f, i) => {
+                const live = isLiveFinSlot(cfg, liveFinIndex, i);
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => store.getState().selectFin(selectedFin === i ? null : i)}
+                    className={`flex min-w-8 items-center justify-center gap-1 rounded px-2 py-0.5 text-xs font-medium transition-colors ${
+                      selectedFin === i
+                        ? 'bg-[#F59E0B] text-[#07101C]'
+                        : 'border border-border text-muted-foreground hover:text-foreground'
+                    }`}
+                    title={`${finName(f.side, groups[i])}: ${finLabel(f)}${live ? ' (Live in editor)' : ''}`}
+                  >
+                    {live && (
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          selectedFin === i ? 'bg-[#07101C]' : 'bg-emerald-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {sideLabel(f.side)[0]}
+                    {i + 1}
+                  </button>
+                );
+              })}
             </div>
             {selectedFin != null && cfg.fins[selectedFin] && (
               <FinInspector
@@ -302,8 +388,12 @@ export function FitFinPanel({
                 index={selectedFin}
                 spec={cfg.fins[selectedFin]!}
                 group={groups[selectedFin]}
+                isLive={isLiveFinSlot(cfg, liveFinIndex, selectedFin)}
+                floating={floating}
+                fcsPlugCant={selectedFcsPlugCant}
                 pairDistanceCm={pairDistanceCm}
                 onChange={() => setChoosing('fin')}
+                onLiveEdit={onLiveEdit ? () => onLiveEdit(selectedFin) : undefined}
               />
             )}
             {problems.length > 0 && (

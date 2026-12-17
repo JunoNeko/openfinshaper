@@ -1,25 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { defaultCanard, defaultFinDesign, placeOnBase } from '@openshaper/kernel';
+import { defaultCanard, defaultFinDesign, placeOnBase, type BezierBoard } from '@openshaper/kernel';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { lengthUnitByKey } from '../../format';
 import { FinApp } from '../FinApp';
+import { finStore } from '../fin-store';
 import { FitFinsOverlay, resetFitFinsStoreForTests } from './FitFinsOverlay';
 
 vi.mock('@openshaper/render3d', () => ({
   FinPreview3D: () => <div data-testid="mock-fin-preview-3d" />,
   FitBoard3DView: ({
+    board,
     slice,
     showBoxes = true,
     lighting = 'shaping-bay',
   }: {
+    board: BezierBoard;
     slice?: { on: boolean; axis: string; at: number } | null;
     showBoxes?: boolean;
     lighting?: string;
   }) => (
-    <div data-testid="mock-fit-3d-view">
+    <div
+      data-testid="mock-fit-3d-view"
+      data-fin-depths={board.fins.fins.map((f) => f.depth.toFixed(2)).join(',')}
+    >
       {slice?.on ? `slice:${slice.axis}:${slice.at.toFixed(1)}` : 'slice:off'}|boxes:
       {showBoxes ? 'on' : 'off'}|light:{lighting}
     </div>
@@ -75,13 +81,12 @@ describe('FitFinsOverlay', () => {
     expect(screen.getByRole('button', { name: 'Outline' }).getAttribute('aria-pressed')).toBe(
       'true',
     );
-    // No fin is highlighted on load; rollerskate.board is a twinzer so the active side fin
-    // pre-populates the main side slots (P3/S4), lighting up P3 in matching amber when selected
-    expect(screen.queryByText(/my-custom-side/)).toBeNull();
+    // The open active fin is auto-loaded, pre-selected (P3 in amber on twinzer),
+    // and marked "Live in editor" in the Fin panel immediately on load.
     const p3Btn = screen.getByRole('button', { name: 'P3' });
-    fireEvent.click(p3Btn);
     expect(p3Btn.className).toContain('bg-[#F59E0B]');
     expect(screen.getByText(/my-custom-side/)).toBeTruthy();
+    expect(screen.getByText('Live in editor')).toBeTruthy();
 
     // Units control at view frame top switches cleanly
     const unitsSelect = screen.getByLabelText('Units') as HTMLSelectElement;
@@ -144,11 +149,11 @@ describe('FitFinsOverlay', () => {
         onClose={() => {}}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'P3' }));
     expect(screen.getByText(/first-side/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'P3' }).className).toContain('bg-[#F59E0B]');
     unmount();
 
-    // Reopen while viewing a Futures Twinzer canard -> default board loads the canard into P1/S2
+    // Reopen while viewing a Futures Twinzer canard -> default board loads & selects the canard (P1)
     const myCanard = placeOnBase(defaultCanard('left'), 'futures-canard');
     render(
       <FitFinsOverlay
@@ -158,8 +163,9 @@ describe('FitFinsOverlay', () => {
         onClose={() => {}}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'P1' }));
+    expect(screen.getByRole('button', { name: 'P1' }).className).toContain('bg-[#F59E0B]');
     expect(screen.getByText(/active-futures-canard/)).toBeTruthy();
+    expect(screen.getByText('Live in editor')).toBeTruthy();
   });
 
   it('opens a real Shape3D twinzer (.s3dx) with swallow tail, channels, and 4 fin slots, and supports undo/redo', async () => {
@@ -247,6 +253,183 @@ describe('FitFinsOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close Fit Fins' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Fit Fins' })).toBeNull();
+    });
+  });
+
+  it('floats at half size on Live Edit, resizes/maximizes, syncs editor changes, and prompts Save/Discard when switching to a library fin', async () => {
+    const onLoadFinIntoEditor = vi.fn();
+    const onRequestSaveThenLoad = vi.fn((onSaved: () => void) => onSaved());
+    const initialFin = defaultFinDesign('side', 'left');
+
+    const { rerender } = render(
+      <FitFinsOverlay
+        activeFin={initialFin}
+        activeFinName="editor-side-fin"
+        initialUnits={mm}
+        onLoadFinIntoEditor={onLoadFinIntoEditor}
+        onRequestSaveThenLoad={onRequestSaveThenLoad}
+        onClose={() => {}}
+      />,
+    );
+
+    // Switch to 3D tab: Live Edit button is present at top-right of 3D view
+    fireEvent.click(screen.getByRole('button', { name: '3D' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-fit-3d-view')).toBeTruthy();
+    });
+    const dialog = screen.getByRole('dialog', { name: 'Fit Fins' });
+    expect(dialog.getAttribute('data-floating')).toBe('false');
+    expect(dialog.getAttribute('data-modal')).toBe('fit-fins');
+
+    // Click Live Edit on the currently live fin -> floats over the app at half size with
+    // sidebar collapsed by default and grouped Maximize & Close controls in the top bar
+    fireEvent.click(screen.getByRole('button', { name: /Live edit fin/i }));
+    expect(dialog.getAttribute('data-floating')).toBe('true');
+    expect(dialog.getAttribute('aria-modal')).toBe('false');
+    expect(dialog.getAttribute('data-modal')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show fin panel' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Maximize Fit Fins' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close Fit Fins' })).toBeTruthy();
+
+    // Drag SE resize handle to resize floating window
+    const beforeW = parseFloat(dialog.style.width);
+    const seHandle = dialog.querySelector('[data-resize-handle="se"]') as HTMLElement;
+    expect(seHandle).toBeTruthy();
+    fireEvent.pointerDown(seHandle, { button: 0, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(window, { clientX: 560, clientY: 540 });
+    fireEvent.pointerUp(window);
+    expect(parseFloat(dialog.style.width)).toBeGreaterThan(beforeW);
+
+    // Live edit propagation: updating activeFin depth updates the 3D view immediately
+    const initialDepths = screen.getByTestId('mock-fit-3d-view').getAttribute('data-fin-depths');
+    const tallerFin = {
+      ...initialFin,
+      outline: {
+        ...initialFin.outline,
+        knots: initialFin.outline.knots.map((k) => ({
+          ...k,
+          end: { x: k.end.x, y: k.end.y * 1.15 },
+          tangentToPrev: { x: k.tangentToPrev.x, y: k.tangentToPrev.y * 1.15 },
+          tangentToNext: { x: k.tangentToNext.x, y: k.tangentToNext.y * 1.15 },
+        })),
+      },
+    };
+    rerender(
+      <FitFinsOverlay
+        activeFin={tallerFin}
+        activeFinName="editor-side-fin"
+        initialUnits={mm}
+        onLoadFinIntoEditor={onLoadFinIntoEditor}
+        onRequestSaveThenLoad={onRequestSaveThenLoad}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('mock-fit-3d-view').getAttribute('data-fin-depths')).not.toBe(
+      initialDepths,
+    );
+
+    // Maximize restores full-screen overlay
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize Fit Fins' }));
+    expect(dialog.getAttribute('data-floating')).toBe('false');
+    expect(dialog.getAttribute('data-modal')).toBe('fit-fins');
+
+    // Load a library fin into the selected slot (P3) -> no longer marked "Live in editor"
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: /Keel M/i }));
+    expect(screen.queryByText('Live in editor')).toBeNull();
+
+    // Clicking Live Edit on the library fin opens the Save / Discard confirmation dialog
+    fireEvent.click(screen.getByRole('button', { name: /Live edit Keel M/i }));
+    expect(screen.getByRole('dialog', { name: 'Load fin into editor' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Save current & load/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Discard & load/i })).toBeTruthy();
+
+    // Discard & load replaces the editor fin, links it live, and floats Fit Fins
+    fireEvent.click(screen.getByRole('button', { name: /Discard & load/i }));
+    expect(screen.queryByRole('dialog', { name: 'Load fin into editor' })).toBeNull();
+    expect(onLoadFinIntoEditor).toHaveBeenCalledTimes(1);
+    expect(dialog.getAttribute('data-floating')).toBe('true');
+
+    // Re-open sidebar while floating -> confirms "Live in editor", select canard P1,
+    // and test "Save current & load"
+    fireEvent.click(screen.getByRole('button', { name: 'Show fin panel' }));
+    expect(screen.getByText('Live in editor')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'P1' }));
+    expect(screen.queryByText('Live in editor')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Live edit .* — load into editor/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save current & load/i }));
+    expect(onRequestSaveThenLoad).toHaveBeenCalledTimes(1);
+    expect(onLoadFinIntoEditor).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Live in editor')).toBeTruthy();
+  });
+
+  it('skips the Save/Discard dialog when activeFinDirty is false, triggers Live Edit from FinInspector, and shows FCS cant cue', () => {
+    const onLoadFinIntoEditor = vi.fn();
+    render(
+      <FitFinsOverlay
+        activeFin={defaultFinDesign('side', 'left')}
+        activeFinName="Side fin (left)"
+        activeFinDirty={false}
+        initialUnits={mm}
+        onLoadFinIntoEditor={onLoadFinIntoEditor}
+        onClose={() => {}}
+      />,
+    );
+
+    // Switch Twin box to FCS II -> inspector notes FCS plug cant control for live fin
+    fireEvent.change(screen.getByLabelText('Twin fin box'), { target: { value: 'fcs-ii' } });
+    expect(screen.getByText(/Cant is controlled by the board’s FCS plug/i)).toBeTruthy();
+
+    // Pick non-live canard P1 on Outline tab and click Live edit directly from FinInspector
+    fireEvent.click(screen.getByRole('button', { name: 'P1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Live edit' }));
+
+    // Because activeFinDirty is false, no confirmation dialog blocks the switch
+    expect(screen.queryByRole('dialog', { name: 'Load fin into editor' })).toBeNull();
+    expect(onLoadFinIntoEditor).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog', { name: 'Fit Fins' }).getAttribute('data-floating')).toBe(
+      'true',
+    );
+  });
+
+  it('syncs live finStore edits directly into Fit Fins and isolates Cmd+Z while maximized', async () => {
+    render(<FinApp />);
+    // Make an edit in finStore first so finStore has an undo entry
+    finStore.getState().setDepth(12.2);
+    const depthBeforeFit = finStore.getState().design!.outline.knots[1]!.end.y;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fit fins on a board' }));
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: 'Fit Fins' })).toBeTruthy();
+    });
+    expect(screen.getByText('Live in editor')).toBeTruthy();
+    expect(screen.getByText('Side fin (left)')).toBeTruthy();
+
+    // Change board setup while maximized, then press Cmd+Z: must undo Fit Fins, NOT finStore!
+    const setupSelect = screen.getByLabelText('Fin setup') as HTMLSelectElement;
+    fireEvent.change(setupSelect, { target: { value: 'thruster' } });
+    expect(setupSelect.value).toBe('thruster');
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(setupSelect.value).toBe('twinzer');
+    expect(finStore.getState().design!.outline.knots[1]!.end.y).toBeCloseTo(depthBeforeFit, 5);
+
+    fireEvent.click(screen.getByRole('button', { name: '3D' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-fit-3d-view')).toBeTruthy();
+    });
+    const beforeDepths = screen.getByTestId('mock-fit-3d-view').getAttribute('data-fin-depths');
+
+    // Enter floating Live Edit mode and edit depth in finStore
+    fireEvent.click(screen.getByRole('button', { name: /Live edit fin/i }));
+    expect(screen.getByRole('dialog', { name: 'Fit Fins' }).getAttribute('data-floating')).toBe(
+      'true',
+    );
+    finStore.getState().setDepth(14.5);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-fit-3d-view').getAttribute('data-fin-depths')).not.toBe(
+        beforeDepths,
+      );
     });
   });
 });

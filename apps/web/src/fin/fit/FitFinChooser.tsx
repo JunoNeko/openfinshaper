@@ -74,7 +74,9 @@ function SizeButtons({
           onClick={() => onPick(s)}
           className={cn(
             'min-w-8 rounded-md border px-2 py-0.5 text-xs',
-            current === s ? 'border-primary bg-primary/15 text-foreground' : 'border-border hover:bg-muted',
+            current === s
+              ? 'border-primary bg-primary/15 text-foreground'
+              : 'border-border hover:bg-muted',
           )}
         >
           {s}
@@ -139,7 +141,9 @@ export function FitFinChooser({
         onClick={(e) => e.stopPropagation()}
       >
         <PanelHeader className="flex items-center justify-between">
-          <PanelTitle>{finIndex === null ? 'Choose fin set' : `Choose fin ${finIndex + 1}`}</PanelTitle>
+          <PanelTitle>
+            {finIndex === null ? 'Choose fin set' : `Choose fin ${finIndex + 1}`}
+          </PanelTitle>
           <Button size="sm" variant="ghost" title="Close" onClick={onClose}>
             ✕
           </Button>
@@ -164,7 +168,7 @@ export function FitFinChooser({
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                      store.getState().setOwnFin(targetSlot, activeFin, activeFinName);
+                      store.getState().setOwnFin(targetSlot, activeFin, activeFinName, true);
                       onClose();
                     }}
                   >
@@ -236,8 +240,7 @@ export function FitFinChooser({
               <div className="space-y-1.5">
                 {sets.map((s) => {
                   const activeSize = current?.set.id === s.id ? current.size : null;
-                  const firstFinId =
-                    s.fins.side ?? s.fins.centre ?? s.fins.rear ?? s.fins.canard;
+                  const firstFinId = s.fins.side ?? s.fins.centre ?? s.fins.rear ?? s.fins.canard;
                   const thumb = firstFinId ? preview(firstFinId) : null;
                   return (
                     <div

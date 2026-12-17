@@ -14,7 +14,7 @@ import {
   type BezierBoard,
 } from '@openshaper/kernel';
 import { describe, expect, it } from 'vitest';
-import { createFitBoardStore } from './fit-board-store';
+import { createFitBoardStore, isLiveFinSlot } from './fit-board-store';
 
 const makeTestBoard = (): BezierBoard => {
   const outline = splineFromKnots([
@@ -55,12 +55,14 @@ describe('createFitBoardStore', () => {
   it('pre-populates a board with the currently open fin design and supports undo/redo', () => {
     const store = createFitBoardStore();
     const myFin = defaultFinDesign('side', 'left');
-    store.getState().loadBoard(
-      makeTestBoard(),
-      { fileName: 'test.board', format: 'board' },
-      myFin,
-      'My Custom Fin',
-    );
+    store
+      .getState()
+      .loadBoard(
+        makeTestBoard(),
+        { fileName: 'test.board', format: 'board' },
+        myFin,
+        'My Custom Fin',
+      );
     const loaded = store.getState().board!;
     expect(loaded.fins.setup).toBe('thruster');
     expect(loaded.fins.fins[0]!.name).toBe('My Custom Fin');
@@ -80,11 +82,13 @@ describe('createFitBoardStore', () => {
 
   it('commits a drag gesture as a single undo step', () => {
     const store = createFitBoardStore();
-    store.getState().loadBoard(
-      makeTestBoard(),
-      { fileName: 'test.board', format: 'board' },
-      defaultFinDesign('side', 'left'),
-    );
+    store
+      .getState()
+      .loadBoard(
+        makeTestBoard(),
+        { fileName: 'test.board', format: 'board' },
+        defaultFinDesign('side', 'left'),
+      );
     const initialX = store.getState().board!.fins.fins[0]!.trailingFromTail;
     store.getState().beginDrag();
     store.getState().moveFinToPlanPoint(0, vec2(28, -14), true);
@@ -169,7 +173,23 @@ describe('createFitBoardStore', () => {
     expect(canardBoard.fins.fins[1]!.name).toBe('My Futures Canard');
     expect(resolveFins(canardBoard)[0]!.cant).toBeGreaterThanOrEqual(5);
 
-    // 3. Centre or quad-rear fin -> leaves twinzer fins untouched
+    // 3. Imported twinzer (isDefault: false): centre or quad-rear fin leaves twinzer fins untouched
+    const importedCentreStore = createFitBoardStore();
+    importedCentreStore
+      .getState()
+      .loadBoard(
+        twinzerBase,
+        { fileName: 'custom-twinzer.board', format: 'board' },
+        defaultFinDesign('centre'),
+        'My Centre Fin',
+      );
+    expect(
+      importedCentreStore.getState().board!.fins.fins.every((f) => f.name !== 'My Centre Fin'),
+    ).toBe(true);
+    expect(importedCentreStore.getState().liveFinIndex).toBeNull();
+
+    // 4. Default sample board (isDefault: true): centre and quad-rear fins auto-switch setup
+    //    so the user's open fin always loads, selects, and links live.
     const centreStore = createFitBoardStore();
     centreStore
       .getState()
@@ -179,9 +199,10 @@ describe('createFitBoardStore', () => {
         defaultFinDesign('centre'),
         'My Centre Fin',
       );
-    expect(centreStore.getState().board!.fins.fins.every((f) => f.name !== 'My Centre Fin')).toBe(
-      true,
-    );
+    expect(centreStore.getState().board!.fins.setup).toBe('single');
+    expect(centreStore.getState().board!.fins.fins[0]!.name).toBe('My Centre Fin');
+    expect(centreStore.getState().selectedFin).toBe(0);
+    expect(centreStore.getState().liveFinIndex).toBe(0);
 
     const rearStore = createFitBoardStore();
     rearStore
@@ -192,8 +213,80 @@ describe('createFitBoardStore', () => {
         defaultFinDesign('quad-rear', 'left'),
         'My Quad Rear',
       );
-    expect(rearStore.getState().board!.fins.fins.every((f) => f.name !== 'My Quad Rear')).toBe(
+    expect(rearStore.getState().board!.fins.setup).toBe('quad');
+    expect(rearStore.getState().selectedFin).toBe(2);
+    expect(rearStore.getState().liveFinIndex).toBe(2);
+    expect(rearStore.getState().board!.fins.fins[2]!.name).toBe('My Quad Rear');
+    expect(rearStore.getState().board!.fins.fins[3]!.name).toBe('My Quad Rear');
+  });
+
+  it('auto-selects and live-links the seeded fin, syncs live edits without polluting undo, and unlinks when replaced by a library fin', () => {
+    const store = createFitBoardStore();
+    const myFin = defaultFinDesign('side', 'left');
+    const twinzerBase: BezierBoard = {
+      ...makeTestBoard(),
+      fins: defaultFinConfig('twinzer', 'futures'),
+    };
+    store
+      .getState()
+      .loadBoard(
+        twinzerBase,
+        { fileName: 'rollerskate.board', format: 'board', isDefault: true },
+        myFin,
+        'Live Side',
+      );
+
+    // Auto-selects P3 (index 2, port side) and links it live (plus its symmetrical mirror S4)
+    expect(store.getState().selectedFin).toBe(2);
+    expect(store.getState().liveFinIndex).toBe(2);
+    expect(isLiveFinSlot(store.getState().board!.fins, store.getState().liveFinIndex, 2)).toBe(
       true,
     );
+    expect(isLiveFinSlot(store.getState().board!.fins, store.getState().liveFinIndex, 3)).toBe(
+      true,
+    );
+    expect(isLiveFinSlot(store.getState().board!.fins, store.getState().liveFinIndex, 0)).toBe(
+      false,
+    );
+
+    // Live sync updates both mirrored slots without adding a board undo entry
+    const edited = { ...myFin, cant: 9 };
+    store.getState().syncLiveFin(edited, 'Live Side Edited');
+    expect(store.getState().past).toHaveLength(0);
+    expect(store.getState().board!.fins.fins[2]!.name).toBe('Live Side Edited');
+    expect(store.getState().board!.fins.fins[2]!.design?.cant).toBe(9);
+    expect(store.getState().board!.fins.fins[3]!.design?.cant).toBe(9);
+
+    // Replacing with a library fin unlinks liveFinIndex; undo restores the live link
+    store.getState().setLibraryFin(2, 'keel', 'M');
+    expect(store.getState().liveFinIndex).toBeNull();
+    expect(isLiveFinSlot(store.getState().board!.fins, store.getState().liveFinIndex, 2)).toBe(
+      false,
+    );
+
+    store.getState().undo();
+    expect(store.getState().liveFinIndex).toBe(2);
+
+    // Linking another slot (canard P1) switches liveFinIndex & selection cleanly
+    const canardDesign = store.getState().board!.fins.fins[0]!.design!;
+    store.getState().linkLiveFin(0, canardDesign, 'Twinzer Canard M');
+    expect(store.getState().liveFinIndex).toBe(0);
+    expect(store.getState().selectedFin).toBe(0);
+    expect(isLiveFinSlot(store.getState().board!.fins, store.getState().liveFinIndex, 0)).toBe(
+      true,
+    );
+    expect(isLiveFinSlot(store.getState().board!.fins, store.getState().liveFinIndex, 2)).toBe(
+      false,
+    );
+
+    // Undo after a board dot move + subsequent live fin edit preserves the latest live fin geometry
+    const beforeX = store.getState().board!.fins.fins[0]!.trailingFromTail;
+    store.getState().updateFin(0, { trailingFromTail: beforeX + 1.5 });
+    const updatedCanard = { ...canardDesign, cant: 8 };
+    store.getState().syncLiveFin(updatedCanard, 'Edited Canard');
+    store.getState().undo(updatedCanard, 'Edited Canard');
+    expect(store.getState().board!.fins.fins[0]!.trailingFromTail).toBeCloseTo(beforeX, 4);
+    expect(store.getState().board!.fins.fins[0]!.name).toBe('Edited Canard');
+    expect(store.getState().board!.fins.fins[0]!.design?.cant).toBe(8);
   });
 });
