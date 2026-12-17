@@ -326,16 +326,63 @@ describe('the ends of the last row', () => {
       ]),
     };
 
-    // Design minimum (0.76 mm): LE converges smoothly into the tip point without protruding
-    // beyond mid-chord or jumping discontinuously at s = 1.
+    // Design minimum (0.76 mm): LE continues smoothly across the tip join point into the TE
+    // without protruding beyond mid-chord, kinking, or dipping down to y = 0 at s = 1.
     const sb = smoothBlade(ellipticalLifted);
     const [leOut999, leIn999] = sb.offsets(0.999, 0);
     const [midOut999] = sb.offsets(0.999, 0.5);
     expect(leOut999).toBeLessThan(midOut999);
-    // Was 0.134 mm (0.0134 cm) before, then 0.0116 mm before the tip aspect cap closed to 0.
-    expect(leIn999).toBeLessThan(0.0005);
     expect(leOut999 - leIn999).toBeCloseTo(0.076, 9);
     expect(sb.scale(1)).toBe(0);
+
+    // Perimeter edge-lift slope (dy_in / d_arc) is C¹ continuous across the s = 1 join point
+    // (previously dove steeply to 0 on the LE side and slammed into the flat TE at s = 1).
+    const eps = 1e-3;
+    const pLe0 = sb.point(1 - eps, 0);
+    const pLe1 = sb.point(1, 0);
+    const pTe1 = sb.point(1, 1);
+    const pTe0 = sb.point(1 - eps, 1);
+    const [, yLe0] = sb.offsets(1 - eps, 0);
+    const [, yLe1] = sb.offsets(1, 0);
+    const [, yTe1] = sb.offsets(1, 1);
+    const [, yTe0] = sb.offsets(1 - eps, 1);
+    const slopeLE = (yLe1 - yLe0) / Math.hypot(pLe1.x - pLe0.x, pLe1.y - pLe0.y);
+    const slopeTop = (yTe1 - yLe1) / Math.hypot(pTe1.x - pLe1.x, pTe1.y - pLe1.y);
+    const slopeTE = (yTe0 - yTe1) / Math.hypot(pTe0.x - pTe1.x, pTe0.y - pTe1.y);
+    expect(Math.abs(slopeLE - slopeTop)).toBeLessThan(0.003);
+    expect(Math.abs(slopeTE - slopeTop)).toBeLessThan(0.003);
+    // Flat inside face never dips below y = 0 across the tip cap.
+    for (let i = 0; i <= 20; i++) {
+      const s = sb.sTip + ((1 - sb.sTip) * i) / 20;
+      for (let j = 0; j <= 20; j++) {
+        expect(sb.offsets(s, j / 20)[1]).toBeGreaterThanOrEqual(-1e-6);
+      }
+    }
+
+    // When both leading and trailing edges are lifted equally, the tip join point stays
+    // smoothly lifted instead of plunging in a V-dip to y = 0 at s = 1.
+    const bothLifted: FinDesign = {
+      ...ellipticalLifted,
+      tipSection: undefined,
+      section: {
+        outside: splineFromKnots([
+          knot(vec2(0, 0.05), vec2(0, 0.05), vec2(0.001, 0.12), false),
+          knot(vec2(0.42, 0.2), vec2(0.17, 0.2), vec2(0.73, 0.2), true),
+          knot(vec2(1, 0.05), vec2(0.99, 0.12), vec2(1, 0.05), false),
+        ]),
+        inside: splineFromKnots([
+          knot(vec2(0, 0.05), vec2(0, 0.05), vec2(0.1, 0), false),
+          knot(vec2(0.42, 0), vec2(0.2, 0), vec2(0.7, 0), true),
+          knot(vec2(1, 0.05), vec2(0.9, 0), vec2(1, 0.05), false),
+        ]),
+      },
+    };
+    const sbBoth = smoothBlade(bothLifted);
+    const [, tipLineLift] = sbBoth.offsets(sbBoth.sTip, 0);
+    const [, tipJoinLift] = sbBoth.offsets(1, 0.5);
+    expect(tipLineLift).toBeGreaterThan(0.01);
+    expect(tipJoinLift).toBeGreaterThan(tipLineLift * 0.45);
+    expect(fairness(smoothSampler(bothLifted)).creases).toEqual([]);
 
     // Horizontal cuts near the elliptical tip stay unimodal (no concave dip down the middle
     // of the outside face: previously dipped 0.053 mm at z = 79.3 mm due to sagging tip rows).
@@ -365,13 +412,14 @@ describe('the ends of the last row', () => {
     }
     expect(maxStep).toBeLessThan(0.0005);
 
-    // Also on raked_tip_corner.fin.json (lifted nose): LE inside offset shrinks cleanly to 0.
+    // Also on raked_tip_corner.fin.json (lifted nose): LE stays under mid-chord and
+    // continues smoothly into the TE across s = 1 without dipping to y = 0 or kinking.
     const raked = smoothBlade(ownerFin('raked_tip_corner.fin.json'));
     const [rLeOut, rLeIn] = raked.offsets(0.999, 0);
     const [rMidOut] = raked.offsets(0.999, 0.5);
+    const [, rTeIn] = raked.offsets(0.999, 1);
     expect(rLeOut).toBeLessThan(rMidOut);
-    // Was 0.299 mm (0.0299 cm) before.
-    expect(rLeIn).toBeLessThan(0.003);
+    expect(Math.abs(rLeIn - rTeIn)).toBeLessThan(0.002);
   });
 });
 

@@ -754,10 +754,12 @@ it, and so the tip point.
   on from the tip line): multiplied, they closed quadratically near the tip point, a concave
   neck in an upright cut there (rmtest.json, 145 mm back). The extra thickness
   `Δt = c·(g − f·r)` is added onto the scaled faces `o·k` and `n·k` in proportion to the
-  tip foil's thickest split rather than multiplying `(o, n)` by `g / f`, so foils with a
-  lifted nose or tail (`o = n ≠ 0` at `f = 0`) still close smoothly to the minimum instead
-  of holding an edge offset and snapping discontinuously where the leading and trailing edges
-  meet.
+  tip foil's thickest split rather than multiplying `(o, n)` by `g / f`, and any lifted
+  leading or trailing edge (`o = n ≠ 0` at `f = 0`) is continued around the tip perimeter
+  from `sTip` on the leading edge across `s = 1` to `sTip` on the trailing edge with a
+  monotone C¹ cubic Hermite shift (shifting both faces rigidly so thickness `out − ins`
+  is untouched), avoiding both a discontinuous step and a dip/kink where the leading and
+  trailing edges meet at the tip.
 - The layouts are kept: one per outline and tip line, and the one closing up at the tip
   point held to 1/400 of the tip edge, so editing a foil rarely solves again. A tip line
   drag solves twice (about 130 ms against 67 ms).

@@ -1234,12 +1234,102 @@ export const smoothBladeOf = (b: PreparedBlade): SmoothBlade => {
     if (!(r > 0 && r < 1)) return 0;
     return (c * f * r * (1 - f) * (1 - r)) / (f + r - f * r);
   };
+  // Smooth perimeter edge-lift continuation past the tip line: when the tip foil has a
+  // lifted leading or trailing edge (o = n ≠ 0 at u = 0 or u = 1), multiplying (o, n) by
+  // scale(s) pulled the lifted edge down to 0 at s = 1 with a sharp kink / V-dip right
+  // where the leading and trailing edges join. Instead, continue the edge height around
+  // the tip perimeter (LE at sTip → tip point at s = 1 → TE at sTip) with a monotone C¹
+  // cubic Hermite curve matching both edge heights and slopes at the tip line, shifting
+  // both faces rigidly so thickness (out − ins) is untouched.
+  const tipEdge0 = tip.thickness > 0 ? sectionShapeAt(tip.sec, 0)[0]! / tip.thickness : 0;
+  const tipEdge1 = tip.thickness > 0 ? sectionShapeAt(tip.sec, 1)[0]! / tip.thickness : 0;
+  const hasEdgeLift = t0 > 0 && (Math.abs(tipEdge0) > 1e-9 || Math.abs(tipEdge1) > 1e-9);
+  const edgeShift = (() => {
+    if (!hasEdgeLift) return (_s: number, _a: number, _k: number, _o: number, _n: number) => 0;
+    const cumLE = new Float64Array(PAST_ROWS + 1);
+    const cumTE = new Float64Array(PAST_ROWS + 1);
+    let prevLE = point(sTip, 0);
+    let prevTE = point(sTip, 1);
+    for (let i = 1; i <= PAST_ROWS; i++) {
+      const s = sTip + ((1 - sTip) * i) / PAST_ROWS;
+      const pLE = point(s, 0);
+      const pTE = point(s, 1);
+      cumLE[i] = cumLE[i - 1]! + Math.hypot(pLE.x - prevLE.x, pLE.y - prevLE.y);
+      cumTE[i] = cumTE[i - 1]! + Math.hypot(pTE.x - prevTE.x, pTE.y - prevTE.y);
+      prevLE = pLE;
+      prevTE = pTE;
+    }
+    const lenLE = cumLE[PAST_ROWS]!;
+    const lenTE = cumTE[PAST_ROWS]!;
+    const lenTot = lenLE + endLength + lenTE;
+    if (!(lenTot > 0)) return (_s: number, _a: number, _k: number, _o: number, _n: number) => 0;
+    const tauLE = spline1(Array.from(cumLE, (l) => l / lenTot));
+    const tauTE = spline1(Array.from(cumTE, (l) => 1 - l / lenTot));
+    const dTauLE = (tauLE.at((ds / (1 - sTip)) * PAST_ROWS) - 0) / ds;
+    const dTauTE = (tauTE.at((ds / (1 - sTip)) * PAST_ROWS) - 1) / ds;
+    const dk = fall * t0;
+    const y0 = tipEdge0 * t0;
+    const y1 = tipEdge1 * t0;
+    let m0 = dTauLE > 1e-9 ? (tipEdge0 * dk) / dTauLE : 0;
+    let m1 = dTauTE < -1e-9 ? (tipEdge1 * dk) / dTauTE : 0;
+    const delta = y1 - y0;
+    if (Math.abs(delta) > 1e-9) {
+      // Fritsch-Carlson monotonicity clamp so H(τ) never undershoots below 0 or overshoots.
+      const limit = 2.5 * Math.abs(delta);
+      if (m0 * delta < 0) m0 = 0;
+      else if (Math.abs(m0) > limit) m0 = Math.sign(m0) * limit;
+      if (m1 * delta < 0) m1 = 0;
+      else if (Math.abs(m1) > limit) m1 = Math.sign(m1) * limit;
+    } else {
+      // Equal lift on both edges: keep the tip arch smooth and well above 0.
+      const limit = 2 * Math.abs(y0);
+      if (m0 * y0 > 0) m0 = 0;
+      else if (Math.abs(m0) > limit) m0 = Math.sign(m0) * limit;
+      if (m1 * y1 < 0) m1 = 0;
+      else if (Math.abs(m1) > limit) m1 = Math.sign(m1) * limit;
+    }
+    const hermite = (tau: number): number => {
+      const t = Math.min(1, Math.max(0, tau));
+      const t2 = t * t;
+      const t3 = t2 * t;
+      return (
+        (2 * t3 - 3 * t2 + 1) * y0 +
+        (t3 - 2 * t2 + t) * m0 +
+        (-2 * t3 + 3 * t2) * y1 +
+        (t3 - t2) * m1
+      );
+    };
+    return (s: number, a: number, k: number, o: number, n: number): number => {
+      if (s <= sTip) return 0;
+      const p = ((s - sTip) / (1 - sTip)) * PAST_ROWS;
+      const hLE = hermite(tauLE.at(p));
+      const hTE = hermite(tauTE.at(p));
+      const dLE = hLE - tipEdge0 * k;
+      const dTE = hTE - tipEdge1 * k;
+      // Weight each edge's adjustment across the row. If an edge's Hermite height pulls
+      // back toward 0 relative to edge·k near sTip on a flat-inside foil, taper that pull
+      // along the foil's own camber/lift profile so it never pushes the flat inside face
+      // past y = 0.
+      const cFoil = n + (1 - extraShare) * (o - n);
+      const wLE =
+        dLE * tipEdge0 < 0 && Math.abs(tipEdge0) > 1e-9
+          ? Math.min(1 - a, Math.max(0, cFoil / tipEdge0))
+          : 1 - a;
+      const wTE =
+        dTE * tipEdge1 < 0 && Math.abs(tipEdge1) > 1e-9
+          ? Math.min(a, Math.max(0, cFoil / tipEdge1))
+          : a;
+      return dLE * wLE + dTE * wTE;
+    };
+  })();
   const offsets = (s: number, u: number): [number, number] => {
-    const [o, n, share] = foil(s, alongAt(s, u));
+    const a = alongAt(s, u);
+    const [o, n, share] = foil(s, a);
     const k = scale(s);
     const extra = extraThickness(s, o - n);
-    let out = o * k + extra * extraShare + m * share;
-    let ins = n * k - extra * (1 - extraShare) - m * (1 - share);
+    const shift = edgeShift(s, a, k, o, n);
+    let out = o * k + extra * extraShare + shift + m * share;
+    let ins = n * k - extra * (1 - extraShare) + shift - m * (1 - share);
     const { outside: lamOut, inside: lamIn } = b.laminate;
     const lam = lamOut + lamIn;
     if (lam > 0) {

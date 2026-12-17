@@ -206,8 +206,10 @@ describe("the cap under the tip (round 4 testing: a flat on the keel's top edge)
     const rTe = m.corners[0]!;
     const leTop = evalSurface(m.surface, 0, 1);
     const midTop = evalSurface(m.surface, (0.5 * rTe) / nU, 1);
+    const teTop = evalSurface(m.surface, rTe / nU, 1);
     expect(leTop.y).toBeLessThan(midTop.y);
-    expect(leTop.y - 0.076).toBeLessThan(0.0015);
+    // LE and TE meet smoothly across the tiny top cap without a step or dip to y = 0.
+    expect(Math.abs(leTop.y - teTop.y)).toBeLessThan(0.002);
     const topYs = Array.from(
       { length: 11 },
       (_, i) => evalSurface(m.surface, ((i / 10) * rTe) / nU, 1).y,
