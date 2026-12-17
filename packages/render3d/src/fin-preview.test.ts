@@ -42,6 +42,37 @@ describe('finScene', () => {
     expect(s.minThicknessMm).toBeGreaterThan(0.5);
     expect(s.maxThicknessMm).toBeGreaterThan(s.minThicknessMm + 3);
   });
+
+  it('splits sharp 90° crease normals at the blade root and tab sides (no base shadow or pillow-shading)', () => {
+    // Blade outside vertices along z = 0 should point sideways (outward), never dragged
+    // 45° downward by averaging with the flat −Z root cap.
+    const pos = s.blade.getAttribute('position');
+    const norm = s.blade.getAttribute('normal');
+    let sideRootVerts = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      const ny = norm.getY(i);
+      const nz = norm.getZ(i);
+      if (Math.abs(z) < 1e-4 && Math.abs(ny) > 0.5) {
+        sideRootVerts++;
+        expect(nz).toBeGreaterThan(-0.3);
+      }
+    }
+    expect(sideRootVerts).toBeGreaterThan(20);
+
+    // Flat tab side triangles should have clean ±Y normals rather than pillow-shaded averages.
+    const tPos = s.tab.getAttribute('position');
+    const tNorm = s.tab.getAttribute('normal');
+    const yMax = s.tab.boundingBox!.max.y;
+    let flatSideVerts = 0;
+    for (let i = 0; i < tPos.count; i++) {
+      if (Math.abs(tPos.getY(i) - yMax) < 1e-4 && tNorm.getY(i) > 0.5) {
+        flatSideVerts++;
+        expect(tNorm.getY(i)).toBeGreaterThan(0.99);
+      }
+    }
+    expect(flatSideVerts).toBeGreaterThan(10);
+  });
 });
 
 describe('3D display modes and view cube helpers', () => {

@@ -21,12 +21,131 @@ import {
   Vector3,
 } from 'three';
 
-/** Kernel mesh → BufferGeometry, in place (no centring). */
-export const finMeshGeometry = (mesh: BoardMesh): BufferGeometry => {
+/**
+ * Crease angle (deg) above which adjacent faces split their vertex normals in the 3D
+ * preview: keeps smooth foil curves and cylindrical bores shaded smoothly while stopping
+ * 90° caps (the flat blade root cap, blunt edges, and tab walls/holes) from pulling face
+ * normals sideways and causing a dark shadow band at the base or pillow-shading on the tab.
+ */
+const PREVIEW_CREASE_COS = Math.cos((45 * Math.PI) / 180);
+
+/**
+ * Kernel mesh → indexed Three.js BufferGeometry with crease-angle split normals (in place,
+ * no centring). Smooth faces share vertices; sharp (> 45°) edges split normals cleanly.
+ */
+export const finMeshGeometry = (
+  mesh: BoardMesh,
+  extra?: { readonly thickMm: Float32Array; readonly offsetMm: Float32Array },
+): BufferGeometry => {
+  const srcPos = mesh.positions;
+  const srcIdx = mesh.indices;
+  const nVerts = srcPos.length / 3;
+  const nTris = srcIdx.length / 3;
+
+  // Raw (area-weighted) and unit face normals for every triangle.
+  const fnx = new Float32Array(nTris);
+  const fny = new Float32Array(nTris);
+  const fnz = new Float32Array(nTris);
+  const unx = new Float32Array(nTris);
+  const uny = new Float32Array(nTris);
+  const unz = new Float32Array(nTris);
+  const adj: number[][] = Array.from({ length: nVerts }, () => []);
+
+  for (let t = 0; t < nTris; t++) {
+    const a = srcIdx[t * 3]!;
+    const b = srcIdx[t * 3 + 1]!;
+    const c = srcIdx[t * 3 + 2]!;
+    adj[a]!.push(t);
+    adj[b]!.push(t);
+    adj[c]!.push(t);
+    const ax = srcPos[a * 3]!;
+    const ay = srcPos[a * 3 + 1]!;
+    const az = srcPos[a * 3 + 2]!;
+    const ux = srcPos[b * 3]! - ax;
+    const uy = srcPos[b * 3 + 1]! - ay;
+    const uz = srcPos[b * 3 + 2]! - az;
+    const vx = srcPos[c * 3]! - ax;
+    const vy = srcPos[c * 3 + 1]! - ay;
+    const vz = srcPos[c * 3 + 2]! - az;
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    fnx[t] = nx;
+    fny[t] = ny;
+    fnz[t] = nz;
+    const len = Math.hypot(nx, ny, nz);
+    if (len > 1e-12) {
+      unx[t] = nx / len;
+      uny[t] = ny / len;
+      unz[t] = nz / len;
+    }
+  }
+
+  const outPos: number[] = [];
+  const outNorm: number[] = [];
+  const outThick: number[] = [];
+  const outOffset: number[] = [];
+  const outIdx = new Uint32Array(srcIdx.length);
+
+  // Per original vertex, list of already-emitted split vertex indices and their unit normals.
+  const emitted: { id: number; nx: number; ny: number; nz: number }[][] = Array.from(
+    { length: nVerts },
+    () => [],
+  );
+
+  for (let t = 0; t < nTris; t++) {
+    const ux = unx[t]!;
+    const uy = uny[t]!;
+    const uz = unz[t]!;
+    for (let corner = 0; corner < 3; corner++) {
+      const k = t * 3 + corner;
+      const v = srcIdx[k]!;
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      for (const t2 of adj[v]!) {
+        const d = ux * unx[t2]! + uy * uny[t2]! + uz * unz[t2]!;
+        if (d >= PREVIEW_CREASE_COS) {
+          sx += fnx[t2]!;
+          sy += fny[t2]!;
+          sz += fnz[t2]!;
+        }
+      }
+      const slen = Math.hypot(sx, sy, sz);
+      const nx = slen > 1e-12 ? sx / slen : ux;
+      const ny = slen > 1e-12 ? sy / slen : uy;
+      const nz = slen > 1e-12 ? sz / slen : uz;
+
+      const list = emitted[v]!;
+      let found = -1;
+      for (const e of list) {
+        if (e.nx * nx + e.ny * ny + e.nz * nz > 0.9999) {
+          found = e.id;
+          break;
+        }
+      }
+      if (found < 0) {
+        found = outPos.length / 3;
+        outPos.push(srcPos[v * 3]!, srcPos[v * 3 + 1]!, srcPos[v * 3 + 2]!);
+        outNorm.push(nx, ny, nz);
+        if (extra) {
+          outThick.push(extra.thickMm[v]!);
+          outOffset.push(extra.offsetMm[v]!);
+        }
+        list.push({ id: found, nx, ny, nz });
+      }
+      outIdx[k] = found;
+    }
+  }
+
   const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(mesh.positions), 3));
-  g.setAttribute('normal', new BufferAttribute(new Float32Array(mesh.normals), 3));
-  g.setIndex(new BufferAttribute(new Uint32Array(mesh.indices), 1));
+  g.setAttribute('position', new BufferAttribute(new Float32Array(outPos), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(outNorm), 3));
+  if (extra) {
+    g.setAttribute('aThick', new BufferAttribute(new Float32Array(outThick), 1));
+    g.setAttribute('aBladeY', new BufferAttribute(new Float32Array(outOffset), 1));
+  }
+  g.setIndex(new BufferAttribute(outIdx, 1));
   g.computeBoundingBox();
   g.computeBoundingSphere();
   return g;
@@ -63,7 +182,6 @@ export const FIN_MESH_ZEBRA = { ...FIN_MESH_PREVIEW, rows: 120, stations: 64 };
  */
 export const finScene = (d: FinDesign, fine = false): FinScene => {
   const m = finMesh(d, fine ? FIN_MESH_ZEBRA : FIN_MESH_PREVIEW);
-  const blade = finMeshGeometry(m.blade);
   const nVerts = m.bladeThickness.length;
   const thickMm = new Float32Array(nVerts);
   const offsetMm = new Float32Array(nVerts);
@@ -80,8 +198,7 @@ export const finScene = (d: FinDesign, fine = false): FinScene => {
     minThicknessMm = 0.8;
     maxThicknessMm = 8.0;
   }
-  blade.setAttribute('aThick', new BufferAttribute(thickMm, 1));
-  blade.setAttribute('aBladeY', new BufferAttribute(offsetMm, 1));
+  const blade = finMeshGeometry(m.blade, { thickMm, offsetMm });
   const tab = finMeshGeometry(m.tab);
   const box = new Box3().copy(blade.boundingBox!).union(tab.boundingBox!);
   const c = box.getCenter(new Vector3());
