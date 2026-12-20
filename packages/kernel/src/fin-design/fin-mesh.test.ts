@@ -4,7 +4,7 @@ import type { BoardMesh } from '../mesh';
 import { vec2 } from '../vec2';
 import { bladeSection, cosineStations, prepareBlade } from './blade';
 import { sectionLoop } from './blade-surface';
-import { defaultFinDesign } from './fin-defaults';
+import { defaultFinDesign, defaultKeel } from './fin-defaults';
 import { finTabKind, type FinDesign } from './fin-design';
 import { FIN_MESH_FINE, FIN_MESH_PREVIEW, finMesh } from './fin-mesh';
 import { smoothBlade } from './smooth-blade';
@@ -209,6 +209,55 @@ describe('finMesh: hand', () => {
       const p = sb.point(s, u);
       // Nearest mesh edge segment is even closer than nearest vertex; nearest vertex alone < 1.5 mm
       expect(minDistToEdge(p)).toBeLessThan(0.15);
+    }
+  });
+
+  it('tracks sharp outline corner points crisply without a bicubic nipple regardless of foilOverhang', () => {
+    const base = defaultKeel('right');
+    const corner = vec2(-9.0, 9.0);
+    const outline = splineFromKnots([
+      base.outline.knots[0]!,
+      knot(vec2(-3.5, 12.6), vec2(2.5, 12.2), vec2(-6.5, 12.6), true),
+      knot(corner, vec2(-8.5, 11.0), vec2(-6.0, 8.4), false),
+      base.outline.knots[4]!,
+      base.outline.knots[5]!,
+      base.outline.knots[6]!,
+    ]);
+    for (const foilOverhang of [false, true]) {
+      const d: FinDesign = { ...base, outline, foilOverhang };
+      const sb = smoothBlade(d);
+      const near = sb.nearest(corner.x, corner.y);
+      // No curvature sign flips (Gibbs ringing S-curves) across the corner along the trailing edge.
+      const samples = Array.from({ length: 33 }, (_, idx) =>
+        sb.point(Math.min(1, Math.max(0, near.s + (idx - 16) * 0.002)), 1),
+      );
+      let flips = 0;
+      let prevSign = 0;
+      for (let i = 1; i < samples.length - 1; i++) {
+        const a = samples[i - 1]!;
+        const b = samples[i]!;
+        const c = samples[i + 1]!;
+        const cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+        if (Math.abs(cr) <= 1e-7) continue;
+        const sgn = Math.sign(cr);
+        if (prevSign !== 0 && sgn !== prevSign) flips++;
+        prevSign = sgn;
+      }
+      expect(flips).toBe(0);
+
+      // Preview mesh must close cleanly, never overshoot past the corner x, and land a vertex within 0.05 mm of it.
+      const m = finMesh(d, FIN_MESH_PREVIEW).blade;
+      expect(closedAndOriented(m)).toBe(true);
+      let minX = Infinity;
+      let closestCorner = Infinity;
+      for (let i = 0; i < m.positions.length; i += 3) {
+        const px = m.positions[i]!;
+        const pz = m.positions[i + 2]!;
+        if (px < minX) minX = px;
+        closestCorner = Math.min(closestCorner, Math.hypot(px - corner.x, pz - corner.y));
+      }
+      expect(minX).toBeGreaterThanOrEqual(corner.x - 1e-4);
+      expect(closestCorner).toBeLessThan(0.005); // < 0.05 mm
     }
   });
 });

@@ -19,7 +19,7 @@ import { splineExtremes } from './curve-shape';
 import { cosineStations, type FinLaminate, NO_LAMINATE } from './blade';
 import { sectionLoop } from './blade-surface';
 import { FIN_MIN_THICKNESS, finOutward, type FinDesign } from './fin-design';
-import { smoothBlade } from './smooth-blade';
+import { outlineCorners, smoothBlade } from './smooth-blade';
 import { finTabOutline } from './fin-tab';
 import { tabCentreY, tabFacesY } from './fin-placement';
 import type { TabSegment } from './futures-tab';
@@ -135,10 +135,15 @@ const smoothBladeMesh = (
   }
   const ex = splineExtremes(d.outline, 'x');
   const ey = splineExtremes(d.outline, 'y');
-  const ext = [ex.min, ex.max, ey.max];
-  const through = ext
-    .map((e) => sb.nearest(e.point.x, e.point.y).s)
-    .filter((s) => s > 0.02 && s < 1 && (sCorner === undefined || Math.abs(s - sCorner) > 1e-3));
+  const featurePts = [ex.min.point, ex.max.point, ey.max.point, ...outlineCorners(d.outline)];
+  const through: number[] = [];
+  for (const p of featurePts) {
+    const s = sb.nearest(p.x, p.y).s;
+    if (s <= 0.02 || s >= 1) continue;
+    if (sCorner !== undefined && Math.abs(s - sCorner) <= 1e-3) continue;
+    if (through.some((prev) => Math.abs(prev - s) <= 1e-3)) continue;
+    through.push(s);
+  }
   for (const t of through) {
     // In place of the nearest unused interior row, so the rows stay as many, in order, and
     // without overwriting another extremum's row or collapsing a neighbouring gap.

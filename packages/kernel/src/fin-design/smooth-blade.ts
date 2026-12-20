@@ -234,6 +234,81 @@ const outlineExtremes = (outline: FinDesign['outline']): readonly P2[] => {
   return [ex.min.point, ex.max.point, ey.max.point];
 };
 
+/** Minimum tangent turn (rad) at an interior outline knot to treat it as a sharp corner. */
+const CORNER_COS = Math.cos((8 * Math.PI) / 180);
+
+/**
+ * Interior outline knots where the incoming and outgoing curves meet at a sharp corner
+ * (> 8° turn). Used so 3D blade meshes place a ring directly on every corner point without
+ * blunting it.
+ */
+export const outlineCorners = (outline: FinDesign['outline']): readonly P2[] => {
+  const out: P2[] = [];
+  const ks = outline.knots;
+  const vec = (a: P2, b: P2): P2 => ({ x: b.x - a.x, y: b.y - a.y });
+  const nz = (v: P2) => Math.hypot(v.x, v.y) > 1e-9;
+  for (let i = 1; i < ks.length - 1; i++) {
+    const prev = ks[i - 1]!;
+    const cur = ks[i]!;
+    const next = ks[i + 1]!;
+    const tin = nz(vec(cur.tangentToPrev, cur.end))
+      ? vec(cur.tangentToPrev, cur.end)
+      : nz(vec(prev.tangentToNext, cur.end))
+        ? vec(prev.tangentToNext, cur.end)
+        : vec(prev.end, cur.end);
+    const tout = nz(vec(cur.end, cur.tangentToNext))
+      ? vec(cur.end, cur.tangentToNext)
+      : nz(vec(cur.end, next.tangentToPrev))
+        ? vec(cur.end, next.tangentToPrev)
+        : vec(cur.end, next.end);
+    const l1 = Math.hypot(tin.x, tin.y);
+    const l2 = Math.hypot(tout.x, tout.y);
+    if (l1 < 1e-9 || l2 < 1e-9) continue;
+    const cos = (tin.x * tout.x + tin.y * tout.y) / (l1 * l2);
+    if (cos < CORNER_COS) out.push(cur.end);
+  }
+  return out;
+};
+
+/** Chord fraction over which the exact outline edge blends into the interior bicubic spline. */
+const EDGE_BLEND = 0.08;
+
+/** C² blend weight: 1 at the edge (d = 0), decaying smoothly with zero slope to 0 at EDGE_BLEND. */
+const edgeWeight = (d: number): number => (d >= EDGE_BLEND ? 0 : 1 - smootherstep(d / EDGE_BLEND));
+
+/**
+ * Wrap a bicubic grid spline so its left (`c = 0`) and right (`c = cols`) boundaries track
+ * the exact outline polylines `leftFn` / `rightFn` with zero inter-row C² Gibbs ringing
+ * (eliminating protruding corner nipples), while leaving the interior (`0.08 <= u <= 0.92`)
+ * completely untouched.
+ */
+const withExactEdges = (
+  base: Spline2,
+  coord: 'x' | 'y',
+  leftFn: (t: number) => P2,
+  rightFn: (t: number) => P2,
+  minRow = 0,
+): Spline2 => {
+  const { rows, cols } = base;
+  return {
+    rows,
+    cols,
+    at: (r, c) => {
+      let v = base.at(r, c);
+      if (r <= minRow) return v;
+      const u = c / cols;
+      if (u < EDGE_BLEND) {
+        const s = Math.min(1, Math.max(0, r / rows));
+        v += (leftFn(s)[coord] - base.at(r, 0)) * edgeWeight(u);
+      } else if (1 - u < EDGE_BLEND) {
+        const s = Math.min(1, Math.max(0, r / rows));
+        v += (rightFn(s)[coord] - base.at(r, cols)) * edgeWeight(1 - u);
+      }
+      return v;
+    },
+  };
+};
+
 /**
  * A side of the layout, `edge` read at `warp(t)` of its length, with the node nearest each
  * of the outline's outermost points (rearmost, foremost, highest) on it moved onto that
@@ -501,14 +576,16 @@ const layoutAbout = (
   // For a foiled overhang, split the bicubic spline at cornerRow: rows 0..cornerRow read the
   // exact outline edges linearly across each horizontal chord (zero faceting or ringing), and
   // rows cornerRow..rows use a clean bicubic spline starting at cornerRow so the sharp corner
-  // never causes Gibbs overshoot into the trailing edge above it.
+  // never causes Gibbs overshoot into the trailing edge above it. In both modes, wrap the
+  // bicubic edges with exact outline boundary matching so sharp corner points on the outline
+  // never ring into a protruding nipple in 3D view.
   let x: Spline2;
   let z: Spline2;
   if (rear && cornerRow > 0) {
     const upperRows = rows - cornerRow;
     const upperX = spline2(g.x.subarray(cornerRow * w), upperRows, cols);
     const upperZ = spline2(g.y.subarray(cornerRow * w), upperRows, cols);
-    x = {
+    const rawX: Spline2 = {
       rows,
       cols,
       at: (r, c) => {
@@ -522,7 +599,7 @@ const layoutAbout = (
         return upperX.at(r - cornerRow, c);
       },
     };
-    z = {
+    const rawZ: Spline2 = {
       rows,
       cols,
       at: (r, c) => {
@@ -536,9 +613,11 @@ const layoutAbout = (
         return upperZ.at(r - cornerRow, c);
       },
     };
+    x = withExactEdges(rawX, 'x', leftFn, rightFn, cornerRow);
+    z = withExactEdges(rawZ, 'y', leftFn, rightFn, cornerRow);
   } else {
-    x = spline2(g.x, rows, cols);
-    z = spline2(g.y, rows, cols);
+    x = withExactEdges(spline2(g.x, rows, cols), 'x', leftFn, rightFn);
+    z = withExactEdges(spline2(g.y, rows, cols), 'y', leftFn, rightFn);
   }
   // Each row's length from the leading edge, measured along the splines.
   const along = new Float64Array((rows + 1) * w);
