@@ -23,7 +23,7 @@ export interface FinViewcubeProps {
   font?: string;
 }
 
-const faceDefinitions = (hand: FinHand | null | undefined) => {
+export const finViewcubeFaces = (hand: FinHand | null | undefined) => {
   const posY = hand === 'left' ? 'OUT' : hand === 'right' ? 'IN' : 'LEFT';
   const negY = hand === 'left' ? 'IN' : hand === 'right' ? 'OUT' : 'RIGHT';
   return [
@@ -122,9 +122,9 @@ export function FinViewcube({
   strokeColor = '#22D3EE',
   font = '600 44px Inter, Arial, sans-serif',
 }: FinViewcubeProps) {
-  const { gl } = useThree();
+  const { gl, invalidate } = useThree();
   const [hoveredFace, setHoveredFace] = useState<number | null>(null);
-  const faces = useMemo(() => faceDefinitions(hand), [hand]);
+  const faces = useMemo(() => finViewcubeFaces(hand), [hand]);
   const textureSets = useMemo(
     () =>
       faces.map(({ text, rotation }) => {
@@ -157,14 +157,14 @@ export function FinViewcube({
     [color, faces, font, gl, hoverColor, strokeColor, textColor],
   );
 
-  useEffect(
-    () => () =>
+  useEffect(() => {
+    invalidate();
+    return () =>
       textureSets.forEach(({ normal, highlighted }) => {
         normal.dispose();
         highlighted.dispose();
-      }),
-    [textureSets],
-  );
+      });
+  }, [textureSets, invalidate]);
 
   return (
     <group scale={[scale, scale, scale]}>
@@ -181,8 +181,12 @@ export function FinViewcube({
       >
         <boxGeometry />
         {textureSets.map(({ normal, highlighted }, index) => (
+          // Key by stable BoxGeometry face index (0..5), NOT face label: when hand switches
+          // left <-> right, +Y and -Y swap OUT/IN labels while keeping opposite UV rotations
+          // (Math.PI vs 0), so keying by label would leave swapped materials on the wrong
+          // faces and render IN/OUT upside down.
           <meshBasicMaterial
-            key={faces[index]!.text}
+            key={index}
             attach={`material-${index}`}
             map={hoveredFace === index ? highlighted : normal}
             toneMapped={false}

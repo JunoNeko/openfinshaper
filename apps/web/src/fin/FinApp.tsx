@@ -82,6 +82,7 @@ import {
   withFinSettings,
   writeFinSettings,
   type FinSettings,
+  type FinUnit,
 } from './fin-settings';
 import { shortcutKeys } from '../shortcuts';
 import { FinOutlinePane } from './FinOutlinePane';
@@ -230,6 +231,7 @@ function Preview({
         units={units}
         thicknessRange={thicknessRange}
         panelFitSlot={<PanelFitTools view={view} onView={onView} minThickness={minThickness} />}
+        foilOverhangSlot={<FoilOverhangTool />}
       />
       {(onOpenFitFins || (laminateSchedule && onOpenLaminateInfo)) && (
         <div className="absolute right-2 top-2 z-10 flex flex-col items-end gap-1.5">
@@ -760,16 +762,53 @@ const nextSliceHeight = (d: FinDesign): number => widestGap(d.slices.map((sl) =>
 const nextCantHeight = (d: FinDesign): number =>
   widestGap((d.cantLines ?? []).map((l) => l.height));
 
-/** The profile view's controls. */
-function OutlineTools({ units }: { units: LengthUnit }) {
+/** Foil overhang toggle for the 3D view (placed right below Panel fit). */
+function FoilOverhangTool() {
   const design = useFinState(finStore, (s) => s.design);
-  const depth = useMemo(() => (design ? finReadouts(design).depth : 0), [design]);
   const hasOverhang = useMemo(
     () => (design ? findRaisedRear(design.outline) !== null : false),
     [design],
   );
   if (!design) return null;
   const foilOverhang = Boolean(design.foilOverhang && hasOverhang);
+  return (
+    <Tooltip
+      label={
+        hasOverhang
+          ? foilOverhang
+            ? 'Rear overhang is foiled to trailing-edge thickness — click for a flat base overhang'
+            : 'Taper the raised rear overhang down to trailing-edge thickness (keeps the thickest point in place)'
+          : 'Foil overhang only applies to fins with a raised rear overhang behind the tab'
+      }
+    >
+      <div>
+        <Button
+          variant={foilOverhang ? 'selected' : 'outline'}
+          size="sm"
+          aria-pressed={foilOverhang}
+          disabled={!hasOverhang}
+          onClick={() => finStore.getState().setFoilOverhang(!design.foilOverhang)}
+        >
+          Foil overhang
+        </Button>
+      </div>
+    </Tooltip>
+  );
+}
+
+/** The profile view's controls. */
+function OutlineTools({
+  units,
+  unit,
+  onUnitChange,
+}: {
+  units: LengthUnit;
+  unit: FinUnit;
+  onUnitChange: (unit: FinUnit) => void;
+}) {
+  const design = useFinState(finStore, (s) => s.design);
+  const depth = useMemo(() => (design ? finReadouts(design).depth : 0), [design]);
+  if (!design) return null;
   return (
     <>
       <LenField
@@ -799,25 +838,19 @@ function OutlineTools({ units }: { units: LengthUnit }) {
         </Button>
       </Tooltip>
       {(design.cantLines?.length ?? 0) > 0 && <RemoveCantLine />}
-      <Tooltip
-        label={
-          hasOverhang
-            ? foilOverhang
-              ? 'Rear overhang is foiled to trailing-edge thickness — click for a flat base overhang'
-              : 'Taper the raised rear overhang down to trailing-edge thickness (keeps the thickest point in place)'
-            : 'Foil overhang only applies to fins with a raised rear overhang behind the tab'
-        }
-      >
-        <div>
-          <Button
-            variant={foilOverhang ? 'selected' : 'outline'}
-            size="sm"
-            aria-pressed={foilOverhang}
-            disabled={!hasOverhang}
-            onClick={() => finStore.getState().setFoilOverhang(!design.foilOverhang)}
-          >
-            Foil overhang
-          </Button>
+      <Tooltip label="Switch display units between millimetres and inches (syncs with File settings)">
+        <div className="flex items-center gap-1" role="group" aria-label="Units">
+          {(['mm', 'in'] as const satisfies readonly FinUnit[]).map((u) => (
+            <Button
+              key={u}
+              variant={unit === u ? 'selected' : 'outline'}
+              size="sm"
+              aria-pressed={unit === u}
+              onClick={() => onUnitChange(u)}
+            >
+              {u}
+            </Button>
+          ))}
         </div>
       </Tooltip>
     </>
@@ -1765,7 +1798,13 @@ export function FinApp() {
           view="outline"
           slot={slotOf('outline')}
           onSwap={swap}
-          tools={<OutlineTools units={units} />}
+          tools={
+            <OutlineTools
+              units={units}
+              unit={settings.unit}
+              onUnitChange={(unit) => changeSettings({ unit })}
+            />
+          }
         >
           <FinOutlinePane
             store={finStore}

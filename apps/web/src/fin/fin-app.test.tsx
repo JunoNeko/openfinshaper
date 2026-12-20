@@ -1082,18 +1082,22 @@ describe('FinApp: section analysis in the 3D view', () => {
     expect(viridis.checked).toBe(false);
   });
 
-  it('shows View options (Shaded default, G10, Translucent) above Analysis and Panel fit below it', () => {
+  it('shows View options (Shaded default, G10, Translucent) above Analysis, Panel fit, and Foil overhang', () => {
     render(<FinApp />);
     const preview = within(screen.getByLabelText('3D preview'));
     const viewBtn = preview.getByRole('button', { name: 'View options' });
     const analysisBtn = preview.getByRole('button', { name: 'Analysis' });
     const panelBtn = preview.getByRole('button', { name: 'Panel fit' });
-    // DOM order: View options -> Analysis -> Panel fit inside the 3D fin view panel.
+    const overhangBtn = preview.getByRole('button', { name: 'Foil overhang' });
+    // DOM order: View options -> Analysis -> Panel fit -> Foil overhang inside the 3D fin view panel.
     expect(
       viewBtn.compareDocumentPosition(analysisBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
       analysisBtn.compareDocumentPosition(panelBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      panelBtn.compareDocumentPosition(overhangBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
     fireEvent.click(viewBtn);
@@ -1110,6 +1114,34 @@ describe('FinApp: section analysis in the 3D view', () => {
     fireEvent.click(group.getByRole('button', { name: 'G10' }));
     expect(group.getByRole('button', { name: 'G10' }).getAttribute('aria-pressed')).toBe('true');
     expect(group.queryByRole('group', { name: 'Translucent tint' })).toBeNull();
+  });
+
+  it('toggles mm/in in the Profile view toolbar and stays in sync with File settings', () => {
+    localStorage.removeItem('bs.fin.settings');
+    render(<FinApp />);
+    const unitsGroup = within(screen.getByRole('group', { name: 'Units' }));
+    const mmBtn = unitsGroup.getByRole('button', { name: 'mm' });
+    const inBtn = unitsGroup.getByRole('button', { name: 'in' });
+    expect(mmBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(inBtn.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(inBtn);
+    expect(mmBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(inBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Open File settings and verify Units radio reflects Inches, then switch back to Millimetres.
+    fireEvent.click(screen.getByRole('button', { name: 'File settings' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'File settings' }));
+    expect((dialog.getByRole('radio', { name: 'Inches' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(dialog.getByRole('radio', { name: 'Millimetres' }));
+    expect((dialog.getByRole('radio', { name: 'Millimetres' }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    fireEvent.click(dialog.getByRole('button', { name: 'Done' }));
+
+    expect(mmBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(inBtn.getAttribute('aria-pressed')).toBe('false');
+    localStorage.removeItem('bs.fin.settings');
   });
 
   it('resets the camera from Panel fit to its starting view', () => {

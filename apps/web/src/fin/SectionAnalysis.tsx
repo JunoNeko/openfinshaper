@@ -2,13 +2,14 @@
 /**
  * The 3D view's left-edge control stack and section analysis:
  *
- * 1. **View options** (above Analysis): switches the 3D surface display between
- *    **G10** (default), **Translucent** (with Jade / Red / Amber resin tints), and
- *    **Shaded**, plus a camera-follow lighting toggle.
- * 2. **Analysis** (middle): turns on **Vertical** / **Horizontal** section cuts
+ * 1. **View options** (top): switches the 3D surface display between
+ *    **Shaded** (default), **G10**, and **Translucent** (with Jade / Red / Amber resin tints),
+ *    plus a camera-follow lighting toggle.
+ * 2. **Analysis**: turns on **Vertical** / **Horizontal** section cuts
  *    (which automatically load the transparent Shaded view for maximum clarity),
  *    **Zebra** stripes, **Viridis** thickness heatmap, and **Reset view**.
- * 3. **Panel fit** (below Analysis): rendered right below Analysis via `panelFitSlot`.
+ * 3. **Panel fit**: rendered below Analysis via `panelFitSlot`.
+ * 4. **Foil overhang**: rendered below Panel fit via `foilOverhangSlot`.
  */
 import {
   DEG_TO_RAD,
@@ -148,7 +149,7 @@ export function useSectionCuts(design: FinDesign | null, state: SectionState): S
 
 /**
  * The left-edge controls over the 3D view:
- * View options (above), Analysis (middle), and Panel fit (below), plus sliders & Viridis legend.
+ * View options, Analysis, Panel fit, and Foil overhang, plus sliders & Viridis legend.
  */
 export function SectionOverlay({
   state,
@@ -160,6 +161,7 @@ export function SectionOverlay({
   units,
   thicknessRange,
   panelFitSlot,
+  foilOverhangSlot,
 }: {
   state: SectionState;
   onChange: (next: SectionState) => void;
@@ -170,6 +172,7 @@ export function SectionOverlay({
   units: LengthUnit;
   thicknessRange?: readonly [number, number] | null;
   panelFitSlot?: ReactNode;
+  foilOverhangSlot?: ReactNode;
 }) {
   const [viewOpen, setViewOpen] = useState(false);
   const set = (patch: Partial<SectionState>) => onChange({ ...state, ...patch });
@@ -312,6 +315,9 @@ export function SectionOverlay({
 
         {/* 3. Panel fit (below Analysis) */}
         {panelFitSlot}
+
+        {/* 4. Foil overhang (below Panel fit) */}
+        {foilOverhangSlot}
       </div>
 
       {/* Section cut sliders & readouts — offset clear of the bottom-right view cube */}

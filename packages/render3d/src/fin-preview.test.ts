@@ -11,7 +11,7 @@ import {
   zebraTexture,
 } from './fin-preview';
 import { sectionCutColor } from './fin-shader';
-import { upForFinViewDirection } from './FinViewcube';
+import { finViewcubeFaces, upForFinViewDirection } from './FinViewcube';
 
 describe('finScene', () => {
   const d = defaultFinDesign('side', 'right');
@@ -189,5 +189,21 @@ describe('the zebra stripes', () => {
     const d = defaultFinDesign('side', 'left');
     const plain = finScene(d).blade.getAttribute('position').count;
     expect(finScene(d, true).blade.getAttribute('position').count).toBeGreaterThan(2 * plain);
+  });
+});
+
+describe('finViewcubeFaces', () => {
+  it('maps OUT/IN to the outward/inward Y faces while keeping fixed UV rotations per face slot', () => {
+    const left = finViewcubeFaces('left');
+    const right = finViewcubeFaces('right');
+    const centre = finViewcubeFaces(null);
+
+    // Face slot 2 (+Y) always has rotation Math.PI; slot 3 (-Y) always has rotation 0.
+    expect(left[2]).toEqual({ text: 'OUT', rotation: Math.PI });
+    expect(left[3]).toEqual({ text: 'IN', rotation: 0 });
+    expect(right[2]).toEqual({ text: 'IN', rotation: Math.PI });
+    expect(right[3]).toEqual({ text: 'OUT', rotation: 0 });
+    expect(centre[2]).toEqual({ text: 'LEFT', rotation: Math.PI });
+    expect(centre[3]).toEqual({ text: 'RIGHT', rotation: 0 });
   });
 });
