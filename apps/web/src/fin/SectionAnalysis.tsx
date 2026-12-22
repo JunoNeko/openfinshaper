@@ -24,7 +24,13 @@ import {
 import type { FinDisplayMode, FinSectionPlane, FinTranslucentTint } from '@openshaper/render3d';
 import { Button, Tooltip } from '@openshaper/ui';
 import { useMemo, useState, type ReactNode } from 'react';
+import { NumericInput } from '../components/numeric-input';
 import { fmtLen, fmtThick, type LengthUnit } from '../format';
+import { useSyncedText } from '../use-numeric-field';
+
+/** Matches `@openshaper/render3d`'s G10 defaults without pulling Three.js into the main chunk. */
+const DEFAULT_G10_LAYERS = 24;
+const G10_LAYER_LIMITS = { min: 2, max: 80 } as const;
 
 /** What the analysis shows: which planes, and where each is (0–1 across its range). */
 export interface SectionState {
@@ -58,12 +64,14 @@ export const SECTION_DEFAULT: SectionState = {
 export interface ViewDisplayState {
   readonly mode: FinDisplayMode;
   readonly tint: FinTranslucentTint;
+  readonly g10Layers: number;
   readonly lightFollow: boolean;
 }
 
 export const VIEW_DISPLAY_DEFAULT: ViewDisplayState = {
   mode: 'shaded',
   tint: 'g10',
+  g10Layers: DEFAULT_G10_LAYERS,
   lightFollow: true,
 };
 
@@ -147,6 +155,71 @@ export function useSectionCuts(design: FinDesign | null, state: SectionState): S
   }, [design, mesh, state.vertical, state.horizontal, state.x, state.z]);
 }
 
+/** Compact layer count stepper/input shown inside View options when G10 mode is active. */
+function G10LayersControl({
+  layers,
+  onChange,
+}: {
+  layers: number;
+  onChange: (next: number) => void;
+}) {
+  const clampLayers = (n: number) =>
+    Math.max(G10_LAYER_LIMITS.min, Math.min(G10_LAYER_LIMITS.max, Math.round(n)));
+  const shown = String(layers);
+  const [text, setText] = useSyncedText(shown);
+  const commit = () => {
+    const parsed = Number(text.trim());
+    if (Number.isFinite(parsed) && parsed >= G10_LAYER_LIMITS.min) {
+      const clamped = clampLayers(parsed);
+      onChange(clamped);
+      setText(String(clamped));
+    } else {
+      setText(shown);
+    }
+  };
+  return (
+    <Tooltip
+      label={`Number of laminated G10 layers across the milled sheet (${G10_LAYER_LIMITS.min}–${G10_LAYER_LIMITS.max})`}
+    >
+      <div
+        role="group"
+        aria-label="G10 layers"
+        className="ml-0.5 flex items-center gap-1 border-l border-border/70 pl-1.5"
+      >
+        <span className="text-muted-foreground">Layers</span>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label="Decrease G10 layers"
+          disabled={layers <= G10_LAYER_LIMITS.min}
+          className="h-7 w-6 px-0"
+          onClick={() => onChange(clampLayers(layers - 1))}
+        >
+          −
+        </Button>
+        <NumericInput
+          value={text}
+          onValueChange={setText}
+          onCommit={commit}
+          onEscape={() => setText(shown)}
+          ariaLabel="G10 layers"
+          className="h-7 w-12 text-center tabular-nums"
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label="Increase G10 layers"
+          disabled={layers >= G10_LAYER_LIMITS.max}
+          className="h-7 w-6 px-0"
+          onClick={() => onChange(clampLayers(layers + 1))}
+        >
+          +
+        </Button>
+      </div>
+    </Tooltip>
+  );
+}
+
 /**
  * The left-edge controls over the 3D view:
  * View options, Analysis, Panel fit, and Foil overhang, plus sliders & Viridis legend.
@@ -213,6 +286,12 @@ export function SectionOverlay({
                   {m.label}
                 </Button>
               ))}
+              {display.mode === 'g10' && (
+                <G10LayersControl
+                  layers={display.g10Layers}
+                  onChange={(g10Layers) => setDisplay({ g10Layers })}
+                />
+              )}
               {display.mode === 'translucent' && (
                 <div
                   role="group"

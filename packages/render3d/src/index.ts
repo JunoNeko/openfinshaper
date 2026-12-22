@@ -12,6 +12,7 @@ export {
 export { FinPreview3D, type FinPreview3DProps } from './FinPreview3D';
 export type {
   FinDisplayMode,
+  FinG10Sheet,
   FinPanelOutline,
   FinPreviewView,
   FinSectionPlane,
@@ -19,8 +20,11 @@ export type {
 } from './fin-preview';
 export { sectionCutColor } from './fin-shader';
 export {
+  DEFAULT_G10_LAYERS,
   FIN_PREVIEW_FOV,
+  G10_LAYER_LIMITS,
   finCameraPosition,
+  finG10Sheet,
   finMeshGeometry,
   finScene,
   type FinScene,

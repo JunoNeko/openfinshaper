@@ -2,7 +2,13 @@
 import { defaultFinDesign, finReadouts, smoothBlade, smoothEta } from '@openshaper/kernel';
 import { createFinStore } from '@openshaper/store';
 import { describe, expect, it } from 'vitest';
-import { cantLineGuides, sliceGuideHandlers, sliceGuides } from './slice-guides';
+import {
+  cantLineEta,
+  cantLineGuides,
+  cantLineHeightAtEta,
+  sliceGuideHandlers,
+  sliceGuides,
+} from './slice-guides';
 import { lengthUnitByKey } from '../format';
 
 describe('sliceGuideHandlers', () => {
@@ -71,5 +77,34 @@ describe('sliceGuideHandlers', () => {
     const noneSelected = cantLineGuides(d, 0, mm);
     expect(noneSelected[0]!.bandTo).toBeUndefined();
     expect(noneSelected[1]!.bandTo).toBeUndefined();
+  });
+
+  it('shows cant line positions, transition bands, and transition sizes in the thickness view and drags them', () => {
+    const store = createFinStore();
+    store.getState().load(defaultFinDesign('side', 'left'));
+    store.getState().addCantLine(0.4);
+    store.getState().setCantLine(1, { transition: 0.2 });
+    const d = store.getState().design!;
+    const depth = finReadouts(d).depth;
+    const mm = lengthUnitByKey('mm');
+
+    // Even when unselected (active = 0), the thickness view shows position, transition band, and size.
+    const [guide] = cantLineGuides(d, 0, mm, 'x');
+    expect(guide!.axis).toBe('x');
+    expect(guide!.at).toBeCloseTo(cantLineEta(d, 0.4), 9);
+    expect(guide!.bandTo).toBeCloseTo(cantLineEta(d, 0.6), 9);
+    expect(guide!.bandTo!).toBeGreaterThan(guide!.at);
+    expect(guide!.label).toContain(`(+${(0.2 * depth * 10).toFixed(1)} mm)`);
+
+    // Round-trip eta <-> vertical height fraction
+    expect(cantLineHeightAtEta(d, cantLineEta(d, 0.4))).toBeCloseTo(0.4, 3);
+
+    // Dragging the cant line in the thickness view moves it cleanly in the store
+    const on = sliceGuideHandlers(store, 'x');
+    on.onGuideSelect(guide!.id);
+    on.onGuideDragStart(guide!.id);
+    on.onGuideDrag(guide!.id, cantLineEta(d, 0.65));
+    on.onGuideDragEnd();
+    expect(store.getState().design!.cantLines![0]!.height).toBeCloseTo(0.65, 2);
   });
 });

@@ -55,6 +55,10 @@ const FRAGMENT_SHADER = /* glsl */ `
 
   uniform int uMode;       // 0 = G10, 1 = Translucent, 2 = Shaded, 3 = Viridis
   uniform int uTint;       // 0 = G10 jade, 1 = Red resin, 2 = Amber volan
+  uniform vec3 uSheetNormal;
+  uniform vec3 uSheetU;
+  uniform vec3 uSheetV;
+  uniform float uSheetOriginMm;
   uniform float uPlyPitch; // mm per G10 ply layer
   uniform float uPlyContrast;
   uniform float uWeave;
@@ -103,8 +107,9 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 col = vec3(0.5);
 
     if (uMode == 0) {
-      // === 1. G10 LAYERS (Natural jade-mint fiberglass + soft planar lamination ply rings) ===
-      float ply = vBladeY / max(0.08, uPlyPitch);
+      // === 1. G10 LAYERS (CNC-milled flat planar G10 sheet slicing through the 3D blade) ===
+      float sheetCoordMm = dot(vWorldPos, uSheetNormal) * 10.0 - uSheetOriginMm;
+      float ply = sheetCoordMm / max(0.04, uPlyPitch);
       float fw = max(fwidth(ply), 0.02);
       float phase = fract(ply);
       float wave = 0.5 - 0.5 * cos(phase * 6.2831853);
@@ -123,7 +128,8 @@ const FRAGMENT_SHADER = /* glsl */ `
       vec3 albedo = baseMint + mix(resinTint, glassTint, band);
       albedo -= vec3(0.05, 0.035, 0.04) * seam * c;
 
-      float wv = (glassWeave(vUvMm) - 0.5) * 0.05 * uWeave;
+      vec2 sheetUvMm = vec2(dot(vWorldPos, uSheetU), dot(vWorldPos, uSheetV)) * 10.0;
+      float wv = (glassWeave(sheetUvMm) - 0.5) * 0.05 * uWeave;
       albedo += vec3(wv * 0.75, wv, wv * 0.85);
 
       vec3 L1 = normalize(uStudioKey);
@@ -224,6 +230,10 @@ export const createFinBladeMaterial = (): ShaderMaterial =>
     uniforms: {
       uMode: { value: 0 },
       uTint: { value: 0 },
+      uSheetNormal: { value: new Vector3(0, 1, 0) },
+      uSheetU: { value: new Vector3(1, 0, 0) },
+      uSheetV: { value: new Vector3(0, 0, 1) },
+      uSheetOriginMm: { value: 0 },
       uPlyPitch: { value: 0.3 },
       uPlyContrast: { value: 0.35 },
       uWeave: { value: 0.4 },

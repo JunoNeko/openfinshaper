@@ -9,7 +9,15 @@
  * scene keeps it, with the camera's up set to +Z, so nothing is rotated or re-centred:
  * the blade and tab stay where the kernel and the STEP/STL files put them.
  */
-import { FIN_MESH_PREVIEW, finMesh, type BoardMesh, type FinDesign } from '@openshaper/kernel';
+import {
+  FIN_MESH_PREVIEW,
+  finMesh,
+  finOutward,
+  panelNormal,
+  panelOutward,
+  type BoardMesh,
+  type FinDesign,
+} from '@openshaper/kernel';
 import {
   Box3,
   BufferAttribute,
@@ -151,12 +159,92 @@ export const finMeshGeometry = (
   return g;
 };
 
+/** Default number of laminated plies shown in G10 3D display mode. */
+export const DEFAULT_G10_LAYERS = 24;
+
+/** Allowed range for the G10 3D layer count control. */
+export const G10_LAYER_LIMITS = { min: 2, max: 80 } as const;
+
+/**
+ * Flat laminated G10 panel geometry for simulating a CNC-milled G10 fin in 3D:
+ * plies are flat parallel 3D planes perpendicular to `normal`, so a cant line or
+ * tilted panel cuts diagonally across the laminate exactly as a milled sheet does.
+ */
+export interface FinG10Sheet {
+  /** Unit normal perpendicular to the flat G10 plies (fin world frame). */
+  readonly normal: readonly [number, number, number];
+  /** Orthonormal basis vectors in the sheet plane, aligned with `weaveAngle`. */
+  readonly tangentU: readonly [number, number, number];
+  readonly tangentV: readonly [number, number, number];
+  /** Blade span along `normal` (mm). */
+  readonly minMm: number;
+  readonly maxMm: number;
+  /** Sheet thickness (mm) that `g10Layers` divides across (`design.panel.thickness` when set, else blade span). */
+  readonly thicknessMm: number;
+  /** True when oriented to the design's configured CNC panel pose (`design.panel`). */
+  readonly fromPanel: boolean;
+}
+
+/**
+ * Compute the flat G10 sheet orientation and thickness span for a fin blade.
+ *
+ * When a CNC panel pose (`design.panel`) is set, plies align with that exact panel's
+ * normal and thickness; otherwise they align with the blade's base cant/toe plane so a
+ * single-cant fin mills flat-side-down and any cant line or twist slices cleanly across
+ * flat planar plies.
+ */
+export const finG10Sheet = (d: FinDesign, bladePositions: Float32Array): FinG10Sheet => {
+  const outward = finOutward(d.hand);
+  const fromPanel = Boolean(d.panel);
+  const raw = d.panel
+    ? panelNormal({ angle: d.panel.angle, tilt: d.panel.tilt ?? 0 }, panelOutward(d))
+    : panelNormal({ angle: -outward * (d.toe ?? 0), tilt: d.cant }, outward);
+  // Orient normal outboard (+normal moves from inside face toward outside face), so
+  // left and right fins mirror identically in G10 mode whether Panel fit is set or not.
+  const n = new Vector3(raw.x * outward, raw.y * outward, raw.z * outward).normalize();
+
+  const ref = Math.abs(n.z) < 0.9 ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0);
+  const u0 = new Vector3().crossVectors(ref, n).normalize();
+  const v0 = new Vector3().crossVectors(n, u0).normalize();
+  const weaveRad = ((d.weaveAngle ?? 0) * Math.PI) / 180;
+  const cw = Math.cos(weaveRad);
+  const sw = Math.sin(weaveRad);
+  const u = new Vector3().addScaledVector(u0, cw).addScaledVector(v0, sw).normalize();
+  const v = new Vector3().addScaledVector(u0, -sw).addScaledVector(v0, cw).normalize();
+
+  let minMm = Infinity;
+  let maxMm = -Infinity;
+  for (let i = 0; i < bladePositions.length; i += 3) {
+    const mm =
+      (bladePositions[i]! * n.x + bladePositions[i + 1]! * n.y + bladePositions[i + 2]! * n.z) * 10;
+    if (mm < minMm) minMm = mm;
+    if (mm > maxMm) maxMm = mm;
+  }
+  if (!Number.isFinite(minMm)) {
+    minMm = 0;
+    maxMm = 8;
+  }
+  const bladeSpanMm = Math.max(0.5, maxMm - minMm);
+  const thicknessMm = d.panel ? Math.max(0.5, d.panel.thickness * 10) : bladeSpanMm;
+  return {
+    normal: [n.x, n.y, n.z],
+    tangentU: [u.x, u.y, u.z],
+    tangentV: [v.x, v.y, v.z],
+    minMm,
+    maxMm,
+    thicknessMm,
+    fromPanel,
+  };
+};
+
 export interface FinScene {
   readonly blade: BufferGeometry;
   readonly tab: BufferGeometry;
   /** Minimum and maximum local blade thickness across the mesh (mm), for Viridis/G10 shading. */
   readonly minThicknessMm: number;
   readonly maxThicknessMm: number;
+  /** Flat CNC-milled G10 sheet plane and span for the G10 3D display mode. */
+  readonly g10Sheet: FinG10Sheet;
   /** Centre and radius of everything, for framing (cm). */
   readonly center: [number, number, number];
   readonly radius: number;
@@ -200,6 +288,7 @@ export const finScene = (d: FinDesign, fine = false): FinScene => {
   }
   const blade = finMeshGeometry(m.blade, { thickMm, offsetMm });
   const tab = finMeshGeometry(m.tab);
+  const g10Sheet = finG10Sheet(d, m.blade.positions);
   const box = new Box3().copy(blade.boundingBox!).union(tab.boundingBox!);
   const c = box.getCenter(new Vector3());
   const t = tab.boundingBox!;
@@ -210,6 +299,7 @@ export const finScene = (d: FinDesign, fine = false): FinScene => {
     tab,
     minThicknessMm,
     maxThicknessMm,
+    g10Sheet,
     center: [c.x, c.y, c.z],
     radius: box.getSize(new Vector3()).length() / 2,
     min: [box.min.x, box.min.y, box.min.z],

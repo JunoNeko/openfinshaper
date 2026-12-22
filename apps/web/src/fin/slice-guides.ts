@@ -12,6 +12,7 @@
 import {
   cantLineReach,
   finReadouts,
+  smoothBlade,
   smoothEta,
   smoothLocate,
   smoothRowAtEta,
@@ -56,23 +57,82 @@ export const sliceGuides = (
 export const CANT_LINE_COLOR = 'rgba(226,232,240,0.9)';
 
 const CANT_ID = 'cant-';
+const SPINE_SCAN_STEPS = 200;
 
-/** The cant lines as level guides in the profile; the selected one shows its transition zone. */
+/**
+ * Map a cant line's vertical depth fraction (`z / depth`, 0..1) to its thickness-path
+ * fraction `eta` (0..1) so cant lines align with the exact blade thickness in the
+ * upright Thickness view.
+ */
+export const cantLineEta = (d: FinDesign, heightFrac: number): number => {
+  if (heightFrac <= 0) return 0;
+  if (heightFrac >= 1) return 1;
+  const sb = smoothBlade(d);
+  const depth = sb.blade.depth;
+  if (!(depth > 0)) return heightFrac;
+  const targetZ = heightFrac * depth;
+  let prev = sb.spine(0);
+  for (let k = 1; k <= SPINE_SCAN_STEPS; k++) {
+    const s = k / SPINE_SCAN_STEPS;
+    const cur = sb.spine(s);
+    if (cur.y >= targetZ) {
+      const frac = cur.y > prev.y ? (targetZ - prev.y) / (cur.y - prev.y) : 0;
+      const sHit = (k - 1 + Math.max(0, Math.min(1, frac))) / SPINE_SCAN_STEPS;
+      return sb.eta(sHit);
+    }
+    prev = cur;
+  }
+  return 1;
+};
+
+/** Inverse of {@link cantLineEta}: thickness-path fraction `eta` → vertical depth fraction. */
+export const cantLineHeightAtEta = (d: FinDesign, eta: number): number => {
+  const clamped = Math.max(0, Math.min(1, eta));
+  const sb = smoothBlade(d);
+  const depth = sb.blade.depth;
+  if (!(depth > 0)) return clamped;
+  const row = smoothRowAtEta(d, clamped);
+  return Math.max(0, Math.min(1, sb.spine(row).y / depth));
+};
+
+/**
+ * The cant lines as level guides.
+ * - Profile (`axis = 'y'`): at vertical height in cm; only the selected line shows its transition zone.
+ * - Thickness (`axis = 'x'`): at thickness-path fraction `eta`; always shows each line's
+ *   transition band and transition size in the label so thickness can be tuned across the bend.
+ */
 export const cantLineGuides = (
   d: FinDesign,
   active: number,
   units: LengthUnit,
+  axis: 'x' | 'y' = 'y',
 ): FinCurveGuide[] => {
   const depth = finReadouts(d).depth;
-  return (d.cantLines ?? []).map((l, i) => ({
-    id: `${CANT_ID}${i + 1}`,
-    axis: 'y',
-    at: l.height * depth,
-    ...(active === i + 1 ? { bandTo: (l.height + cantLineReach(d, i)) * depth } : {}),
-    color: CANT_LINE_COLOR,
-    selected: active === i + 1,
-    label: `Cant line ${fmtLen(l.height * depth, units)}`,
-  }));
+  return (d.cantLines ?? []).map((l, i) => {
+    const reach = cantLineReach(d, i);
+    const selected = active === i + 1;
+    const at = axis === 'y' ? l.height * depth : cantLineEta(d, l.height);
+    const endFrac = Math.min(1, l.height + reach);
+    const showBand = axis === 'x' || selected;
+    const bandTo = showBand
+      ? axis === 'y'
+        ? endFrac * depth
+        : cantLineEta(d, endFrac)
+      : undefined;
+    const label =
+      axis === 'x'
+        ? `Cant line ${fmtLen(l.height * depth, units)} (+${fmtLen(reach * depth, units)})`
+        : `Cant line ${fmtLen(l.height * depth, units)}`;
+    return {
+      id: `${CANT_ID}${i + 1}`,
+      axis,
+      at,
+      ...(bandTo !== undefined ? { bandTo } : {}),
+      color: CANT_LINE_COLOR,
+      selected,
+      label,
+    };
+  });
 };
 
 /** FinCurveEditor guide handlers wired to the store. */
@@ -90,7 +150,8 @@ export const sliceGuideHandlers = (store: StoreApi<FinState>, axis: 'x' | 'y') =
     onGuideDrag: (id: string, at: number) => {
       const d = s().design;
       if (d && id.startsWith(CANT_ID)) {
-        s().moveCantLine(Number(id.slice(CANT_ID.length)), at / finReadouts(d).depth);
+        const height = axis === 'x' ? cantLineHeightAtEta(d, at) : at / finReadouts(d).depth;
+        s().moveCantLine(Number(id.slice(CANT_ID.length)), height);
         return;
       }
       // The thickness view's; the profile's sections follow the point (onGuideDragPoint).

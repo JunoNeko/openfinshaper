@@ -31,7 +31,7 @@ import {
 } from '../format';
 import { useSyncedText } from '../use-numeric-field';
 import { alsoFromSelection, curveEditorHandlers, pickFromSelection } from './curve-editor-wiring';
-import { sliceGuideHandlers, sliceGuides } from './slice-guides';
+import { cantLineGuides, sliceGuideHandlers, sliceGuides } from './slice-guides';
 import { useFinState } from './use-fin';
 
 const TAPER = '#F59E0B';
@@ -95,9 +95,16 @@ export const FinTaperPane = memo(function FinTaperPane({
   const design = useFinState(store, (s) => s.design);
   const selection = useFinState(store, (s) => s.selection);
   const activeFoil = useFinState(store, (s) => s.activeFoil);
+  const activeCantLine = useFinState(store, (s) => s.activeCantLine);
   const guides = useMemo(
-    () => (design ? sliceGuides(design, activeFoil, units, 'x') : []),
-    [design, activeFoil, units],
+    () =>
+      design
+        ? [
+            ...sliceGuides(design, activeFoil, units, 'x'),
+            ...cantLineGuides(design, activeCantLine, units, 'x'),
+          ]
+        : [],
+    [design, activeFoil, activeCantLine, units],
   );
   const guideHandlers = useMemo(() => sliceGuideHandlers(store, 'x'), [store]);
   const handlers = useMemo(() => curveEditorHandlers(store), [store]);

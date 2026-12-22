@@ -43,6 +43,42 @@ describe('finScene', () => {
     expect(s.maxThicknessMm).toBeGreaterThan(s.minThicknessMm + 3);
   });
 
+  it('computes a flat CNC-milled G10 sheet plane that slices diagonally across a cant line', () => {
+    const flat = finScene(defaultFinDesign('side', 'left'));
+    const { normal, tangentU, tangentV, minMm, maxMm, thicknessMm, fromPanel } = flat.g10Sheet;
+    expect(fromPanel).toBe(false);
+    // Orthonormal sheet basis
+    const n = new Vector3(...normal);
+    const u = new Vector3(...tangentU);
+    const v = new Vector3(...tangentV);
+    expect(n.length()).toBeCloseTo(1, 6);
+    expect(u.length()).toBeCloseTo(1, 6);
+    expect(v.length()).toBeCloseTo(1, 6);
+    expect(Math.abs(n.dot(u))).toBeLessThan(1e-6);
+    expect(Math.abs(n.dot(v))).toBeLessThan(1e-6);
+    expect(Math.abs(u.dot(v))).toBeLessThan(1e-6);
+    // On a single-cant flat-inside fin, milled span equals the blade's max foil thickness.
+    expect(maxMm - minMm).toBeCloseTo(flat.maxThicknessMm, 1);
+    expect(thicknessMm).toBeCloseTo(maxMm - minMm, 6);
+
+    // Adding a cant line bends the upper blade out of the flat G10 sheet, so a truly flat
+    // milled sheet spans more plies than the local blade thickness (not surface-projected).
+    const base = defaultFinDesign('side', 'left');
+    const bent = finScene({
+      ...base,
+      cantLines: [{ height: 0.45, cant: base.cant + 10, toe: 0, transition: 0.15 }],
+    });
+    expect(bent.g10Sheet.maxMm - bent.g10Sheet.minMm).toBeGreaterThan(bent.maxThicknessMm + 3);
+
+    // When a CNC panel is configured, the G10 sheet aligns with that panel and thickness.
+    const paneled = finScene({
+      ...base,
+      panel: { thickness: 0.9525, angle: 0, tilt: base.cant },
+    });
+    expect(paneled.g10Sheet.fromPanel).toBe(true);
+    expect(paneled.g10Sheet.thicknessMm).toBeCloseTo(9.525, 6);
+  });
+
   it('splits sharp 90° crease normals at the blade root and tab sides (no base shadow or pillow-shading)', () => {
     // Blade outside vertices along z = 0 should point sideways (outward), never dragged
     // 45° downward by averaging with the flat −Z root cap.

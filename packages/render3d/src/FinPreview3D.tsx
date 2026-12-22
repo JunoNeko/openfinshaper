@@ -32,8 +32,10 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import {
+  DEFAULT_G10_LAYERS,
   FIN_PANEL_VIEW_FOV,
   FIN_PREVIEW_FOV,
+  G10_LAYER_LIMITS,
   finCameraPosition,
   finScene,
   type FinDisplayMode,
@@ -60,6 +62,8 @@ export interface FinPreview3DProps {
   displayMode?: FinDisplayMode;
   /** Resin tint when `displayMode` is `'translucent'` (default `'g10'`). */
   translucentTint?: FinTranslucentTint;
+  /** Number of laminated plies across the milled G10 sheet in G10 mode (default 24). */
+  g10Layers?: number;
   /** When true (default), studio lighting follows the camera so both sides of the fin stay lit. */
   lightFollow?: boolean;
   /** The panel's outline, drawn in the panel fit view. */
@@ -155,12 +159,14 @@ function ShaderBlade({
   scene,
   mode,
   tint,
+  g10Layers,
   lightFollow,
   translucentForSections,
 }: {
   scene: FinScene;
   mode: FinDisplayMode | 'viridis';
   tint: FinTranslucentTint;
+  g10Layers: number;
   lightFollow: boolean;
   translucentForSections: boolean;
 }) {
@@ -174,8 +180,23 @@ function ShaderBlade({
   useEffect(() => () => material.dispose(), [material]);
 
   useEffect(() => {
+    const layers = Math.max(
+      G10_LAYER_LIMITS.min,
+      Math.min(G10_LAYER_LIMITS.max, Math.round(g10Layers)),
+    );
+    const { normal, tangentU, tangentV, minMm, thicknessMm } = scene.g10Sheet;
+    const plyPitchMm = thicknessMm / layers;
+    // Shift origin by half a ply so a flat inside face sits cleanly in the middle of ply 0
+    // rather than flickering on an integer ply seam.
+    const sheetOriginMm = minMm - 0.5 * plyPitchMm;
+
     material.uniforms.uMode!.value = DISPLAY_MODE_ID[mode];
     material.uniforms.uTint!.value = TINT_ID[tint];
+    (material.uniforms.uSheetNormal!.value as Vector3).set(normal[0], normal[1], normal[2]);
+    (material.uniforms.uSheetU!.value as Vector3).set(tangentU[0], tangentU[1], tangentU[2]);
+    (material.uniforms.uSheetV!.value as Vector3).set(tangentV[0], tangentV[1], tangentV[2]);
+    material.uniforms.uSheetOriginMm!.value = sheetOriginMm;
+    material.uniforms.uPlyPitch!.value = plyPitchMm;
     material.uniforms.uMinThick!.value = scene.minThicknessMm;
     material.uniforms.uMaxThick!.value = scene.maxThicknessMm;
     material.uniforms.uAlpha!.value = translucentForSections ? 0.35 : 1.0;
@@ -188,6 +209,8 @@ function ShaderBlade({
     material,
     mode,
     tint,
+    g10Layers,
+    scene.g10Sheet,
     scene.minThicknessMm,
     scene.maxThicknessMm,
     translucentForSections,
@@ -404,6 +427,7 @@ export function FinPreview3D({
   view: wanted = 'side',
   displayMode = 'shaded',
   translucentTint = 'g10',
+  g10Layers = DEFAULT_G10_LAYERS,
   lightFollow = true,
   panel = null,
   sections = null,
@@ -503,6 +527,7 @@ export function FinPreview3D({
               scene={scene}
               mode={effectiveShaderMode}
               tint={translucentTint}
+              g10Layers={g10Layers}
               lightFollow={lightFollow}
               translucentForSections={hasSections}
             />

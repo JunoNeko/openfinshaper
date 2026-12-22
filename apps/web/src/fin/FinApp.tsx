@@ -211,6 +211,7 @@ function Preview({
           view={view}
           displayMode={display.mode}
           translucentTint={display.tint}
+          g10Layers={display.g10Layers}
           lightFollow={display.lightFollow}
           panel={panel}
           // See-through Shaded view when a section plane is active.
