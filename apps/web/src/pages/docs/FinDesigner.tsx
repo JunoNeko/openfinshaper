@@ -121,8 +121,8 @@ export default function DocsFinDesigner() {
             and zero cant (the board plug sets the cant).
           </Term>
           <Term name="Single fin (US box)">
-            A classic 8&quot; ({mm(20.32)}) longboard fin on a US box head with a symmetric{' '}
-            {mm(1)} base foil and no cant.
+            A classic 8&quot; ({mm(20.32)}) longboard fin on a US box head with a symmetric {mm(1)}{' '}
+            base foil and no cant.
           </Term>
         </Terms>
         <p>
@@ -233,8 +233,8 @@ export default function DocsFinDesigner() {
             Click <strong>Analysis</strong> at the top left of the Foil view to overlay faint ghost
             slices from the rest of the fin behind the foil you&apos;re editing. Line them up by{' '}
             <strong>Thickest point</strong>, <strong>Front</strong>, <strong>Rear</strong>, or{' '}
-            <strong>On the tab</strong> (showing real cant lean and toe). Hover any slice to see
-            its height.
+            <strong>On the tab</strong> (showing real cant lean and toe). Hover any slice to see its
+            height.
           </Term>
         </Terms>
       </Section>
@@ -299,8 +299,8 @@ export default function DocsFinDesigner() {
         />
         <Terms>
           <Term name="1. Lateral load">
-            Slide between light cruising (7.5 kg), everyday turns (15 kg) and heavy rail carves
-            (25 kg) to test how far the tip deflects and whether it twists into wash-out (smoothly
+            Slide between light cruising (7.5 kg), everyday turns (15 kg) and heavy rail carves (25
+            kg) to test how far the tip deflects and whether it twists into wash-out (smoothly
             spilling load) or wash-in.
           </Term>
           <Term name="2. Target stiffness">
@@ -333,7 +333,9 @@ export default function DocsFinDesigner() {
             ({mm(FUTURES_TAB_HOLES.length)} × {mm(FUTURES_TAB_HOLES.height)}).
           </Term>
           <Term name={FIN_BASE_LABEL['futures-centre']}>
-            The shallower {mm(centre.height)} deep Futures tab used for centre and quad-rear fins.
+            The shallower {mm(centre.height)} deep Futures tab used for centre and quad-rear fins,
+            with four {mm(FUTURES_TAB_HOLES.length)} × {mm(FUTURES_TAB_HOLES.centreHeight)} rounded
+            weight-saving holes.
           </Term>
           <Term name={FIN_BASE_LABEL['futures-canard']}>
             The compact {mm(canard.length)} × {mm(canard.height)} × {mm(canard.thickness)} Futures
@@ -431,7 +433,9 @@ export default function DocsFinDesigner() {
       </Section>
 
       <Section id="colours" title="Colour key">
-        <p>Colours stay consistent across every view so you always know what you&apos;re grabbing:</p>
+        <p>
+          Colours stay consistent across every view so you always know what you&apos;re grabbing:
+        </p>
         <Terms>
           <Term name="Cyan">Profile outline, outside foil face, and active/selected items.</Term>
           <Term name="Violet">Inside foil face.</Term>
@@ -443,7 +447,9 @@ export default function DocsFinDesigner() {
             rear clearance or a tight CNC panel).
           </Term>
           <Term name="Red">An error that needs fixing before you can export.</Term>
-          <Term name="Slate">Guides, labels, analysis planes, and a CNC panel the fin fits in.</Term>
+          <Term name="Slate">
+            Guides, labels, analysis planes, and a CNC panel the fin fits in.
+          </Term>
         </Terms>
       </Section>
 
@@ -598,9 +604,9 @@ export default function DocsFinDesigner() {
 
       <Section id="export" title="Exporting for CNC &amp; 3D print">
         <p>
-          Hit the bright <strong>Export ▾</strong> button in the top bar whenever you&apos;re ready to
-          build. Everything is generated right on your computer — your fin files are never uploaded
-          to a server.
+          Hit the bright <strong>Export ▾</strong> button in the top bar whenever you&apos;re ready
+          to build. Everything is generated right on your computer — your fin files are never
+          uploaded to a server.
         </p>
         <Terms>
           <Term name="STEP for CNC">

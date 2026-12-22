@@ -16,8 +16,11 @@ AutoCAD drawings of the Futures **box slot**, supplied by the project owner, tit
 - The slot is 113.5 long; the tab is slightly smaller, so **the tab is 113**. Each end's
   features keep their drawn sizes and are measured from their own end. Only the straight
   middle is shorter.
-- The slot drawing gives the side height as 17.7. The tab uses **17.7** (owner's decision;
-  the nominal 3/4″ is 19.05).
+- The slot drawings give box depths of 17.7 (side) and 12.7 (centre / quad rear). Because
+  Futures boxes are glass-over (laminated under ~1 mm of fibreglass), the tab adds **+1.0 mm
+  laminate clearance** at the top (`18.7` side, `13.7` centre / quad rear & Twinzer canard),
+  keeping the rear U-slot, front V-notch, and weight-saving holes at their original heights
+  above the tab bottom.
 - The tab is **6.85** thick (adjusted +0.5 mm from 1/4″ / 6.35 for fit). The blade's foil may be
   thicker (e.g. 7.0) and overlap the box slot.
 - No clearance is subtracted from the notch or slot features.
@@ -26,9 +29,9 @@ AutoCAD drawings of the Futures **box slot**, supplied by the project owner, tit
 
 | Fin       | Tab      | Height | Cant (blade lean vs tab) | Side  |
 | --------- | -------- | ------ | ------------------------ | ----- |
-| Side      | `side`   | 17.7   | 0–20°                    | L / R |
-| Quad rear | `centre` | 12.7   | 0–20°                    | L / R |
-| Centre    | `centre` | 12.7   | 0°                       | —     |
+| Side      | `side`   | 18.7   | 0–20°                    | L / R |
+| Quad rear | `centre` | 13.7   | 0–20°                    | L / R |
+| Centre    | `centre` | 13.7   | 0°                       | —     |
 
 Quad rears sit further back, where the tail is thinner, so they use the shallower
 centre tab. Unlike a centre fin, they take cant and a side.
@@ -45,9 +48,9 @@ centre tab. Unlike a centre fin, they take cant and a side.
 ## Rear end (both tabs)
 
 - The rear end is a vertical face at x = 0.
-- **U-slot:** Ø4.4, open to the rear end. Its centreline is 6.4 below the tab top.
-  Straight sides run from x = 0 to x = 3.3, ending in a semicircle centred at
-  (3.3, height − 6.4).
+- **U-slot:** Ø4.4, open to the rear end. Its centreline is 7.4 below the tab top (6.4 below
+  the box top + 1.0 mm laminate clearance). Straight sides run from x = 0 to x = 3.3, ending
+  in a semicircle centred at (3.3, height − 7.4).
 - **Bottom-rear corner:** R1.0.
 - The top-rear corner is sharp.
 
@@ -71,8 +74,8 @@ B  bottom-front corner     (113 − b, 0)
 
 | Dimension                        | Symbol | Centre / quad rear   | Side / quad front |
 | -------------------------------- | ------ | -------------------- | ----------------- |
-| Height                           |        | 12.7                 | 17.7              |
-| Upper mouth below top            | m      | 4.5                  | 5.5               |
+| Height (box slot + 1 mm glass)   |        | 13.7 (12.7 + 1.0)    | 18.7 (17.7 + 1.0) |
+| Upper mouth below top            | m      | 5.5 (4.5 + 1.0)      | 6.5 (5.5 + 1.0)   |
 | Apex inset from T                | s      | 2.0                  | 3.8               |
 | Apex height above bottom         | a      | 6.0 (owner-measured) | 7.7               |
 | Bottom-front corner inset from T | b      | 0.7                  | 2.1               |
@@ -85,7 +88,7 @@ Computed from the table above. Step 1 must reproduce them to 0.001 mm.
 
 | Point / angle            | Centre / quad rear | Side / quad front |
 | ------------------------ | ------------------ | ----------------- |
-| T                        | (113, 12.7)        | (113, 17.7)       |
+| T                        | (113, 13.7)        | (113, 18.7)       |
 | U                        | (113, 8.2)         | (113, 12.2)       |
 | A                        | (111, 6)           | (109.2, 7.7)      |
 | D                        | (112.971, 3.452)   | (111.946, 5.381)  |
@@ -123,10 +126,10 @@ round ends (owner's measurements, mm):
 |                                    | 3/4" (side)                    | 1/2" (centre)                                     |
 | ---------------------------------- | ------------------------------ | ------------------------------------------------- |
 | Holes                              | 4                              | 4                                                 |
-| Size                               | 16 long × 8 tall, end radius 4 | same                                              |
+| Size                               | 16 long × 8 tall, end radius 4 | 16 long × 6 tall, end radius 3                    |
 | Gap between holes                  | 6.5                            | 6.5                                               |
 | First hole's front end             | 13 behind the tab front        | same                                              |
-| Centre height above the tab bottom | 8.85 (centred on the tab)      | 6.3 (level with the rear slot, 6.4 below the top) |
+| Centre height above the tab bottom | 8.85 (centred on the 17.7 box) | 6.3 (level with the rear slot, 7.4 below the top) |
 
 The four holes span 83.5 mm, ending 16.5 mm from the rear end, clear of the rear slot (5.5 mm
 deep). Defined in `FUTURES_TAB_HOLES` (`futures-tab.ts`) and cut through the tab in the STEP, the

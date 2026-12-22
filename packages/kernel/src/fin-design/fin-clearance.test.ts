@@ -43,11 +43,11 @@ describe.each(['side', 'centre'] as const)('rearClearance(%s)', (kind) => {
   });
 
   it('matches the agreed figures', () => {
-    // docs/design/fin-designer.md, "Insertion clearance".
+    // docs/design/fin-designer.md, "Insertion clearance" (updated for +1 mm laminate clearance).
     const want =
       kind === 'side'
-        ? { tilt: 9.39, mm: [0.63, 1.95, 3.61] }
-        : { tilt: 6.67, mm: [0.43, 1.36, 2.53] };
+        ? { tilt: 9.92, mm: [0.69, 2.09, 3.84] }
+        : { tilt: 7.19, mm: [0.48, 1.49, 2.75] };
     expect(c.tilt).toBeCloseTo(want.tilt, 2);
     [0, -0.8, -1.8].forEach((x, i) => expect(clearanceAt(c, x) * 10).toBeCloseTo(want.mm[i]!, 2));
   });
@@ -58,8 +58,8 @@ const sampledShortfall = (d: FinDesign): number => {
   const c = rearClearance(d.position === 'side' ? 'side' : 'centre');
   let worst = 0;
   for (const k of d.outline.coeffs) {
-    for (let i = 0; i <= 5000; i++) {
-      const p = value(k, i / 5000);
+    for (let i = 0; i <= 50000; i++) {
+      const p = value(k, i / 50000);
       if (p.x < -1e-9) worst = Math.max(worst, clearanceAt(c, p.x) - p.y);
     }
   }

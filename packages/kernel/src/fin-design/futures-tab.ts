@@ -48,11 +48,19 @@ export interface FuturesTabSpec {
 
 const mm = (n: number): number => n / 10;
 
+/**
+ * Extra vertical tab height above the Futures box slot top to clear the fibreglass
+ * laminate glassed over pre-glass Futures boxes (cm). The box-engaging features
+ * (rear U-slot, front V-notch, and weight-saving holes) stay at their drawn heights
+ * above the tab bottom so they sit 1 mm deeper below the blade root plane.
+ */
+export const FUTURES_LAMINATE_CLEARANCE = mm(1);
+
 const shared = {
   length: mm(113),
   thickness: mm(6.85),
   slotDiameter: mm(4.4),
-  slotCentreBelowTop: mm(6.4),
+  slotCentreBelowTop: mm(6.4) + FUTURES_LAMINATE_CLEARANCE,
   slotArcCentreFromEnd: mm(3.3),
   rearBottomCornerRadius: mm(1),
   frontFaceAngle: 101,
@@ -61,18 +69,18 @@ const shared = {
 export const FUTURES_TABS: Record<FuturesTabKind, FuturesTabSpec> = {
   side: {
     ...shared,
-    height: mm(17.7),
+    height: mm(17.7) + FUTURES_LAMINATE_CLEARANCE,
     notchIncludedAngle: 90,
-    notchUpperMouthBelowTop: mm(5.5),
+    notchUpperMouthBelowTop: mm(5.5) + FUTURES_LAMINATE_CLEARANCE,
     notchApexInset: mm(3.8),
     notchApexHeight: mm(7.7),
     bottomFrontInset: mm(2.1),
   },
   centre: {
     ...shared,
-    height: mm(12.7),
+    height: mm(12.7) + FUTURES_LAMINATE_CLEARANCE,
     notchIncludedAngle: 100,
-    notchUpperMouthBelowTop: mm(4.5),
+    notchUpperMouthBelowTop: mm(4.5) + FUTURES_LAMINATE_CLEARANCE,
     notchApexInset: mm(2.0),
     notchApexHeight: mm(6.0),
     bottomFrontInset: mm(0.7),
@@ -80,9 +88,9 @@ export const FUTURES_TABS: Record<FuturesTabKind, FuturesTabSpec> = {
   canard: {
     ...shared,
     length: mm(62.5),
-    height: mm(12.7),
+    height: mm(12.7) + FUTURES_LAMINATE_CLEARANCE,
     notchIncludedAngle: 100,
-    notchUpperMouthBelowTop: mm(4.5),
+    notchUpperMouthBelowTop: mm(4.5) + FUTURES_LAMINATE_CLEARANCE,
     notchApexInset: mm(2.0),
     notchApexHeight: mm(6.0),
     bottomFrontInset: mm(0.7),
@@ -126,22 +134,30 @@ export interface TabOutline {
 }
 
 /**
- * Weight-saving holes through Futures tabs (the owner's measurements, round 4): four
- * slots 16 mm long and 8 mm tall with fully round ends, 6.5 mm apart, the first starting
- * 13 mm behind the tab's front. On the 3/4" (side) tab they are centred on its height;
- * on the 1/2" (centre) tab they are level with the rear slot. Always cut.
+ * Weight-saving holes through Futures tabs (the owner's measurements, round 4, with
+ * 1/2" tab height reduced to 6 mm for thicker printed/machined walls): four slots 16 mm
+ * long with fully round ends, 6.5 mm apart, the first starting 13 mm behind the tab's
+ * front. On the 3/4" (side) tab they are 8 mm tall and centred on its height; on the
+ * 1/2" (centre and canard) tabs they are 6 mm tall and level with the rear slot. Always cut.
  */
 export const FUTURES_TAB_HOLES = {
   count: 4,
   length: mm(16),
   height: mm(8),
+  centreHeight: mm(6),
   gap: mm(6.5),
   fromFront: mm(13),
 } as const;
 
-/** Height of the holes' centres above the tab bottom. */
+/** Height of the holes' centres above the tab bottom (anchored to the box slot depth, excluding the laminate neck). */
 const holeCentreHeight = (kind: FuturesTabKind, spec: FuturesTabSpec): number =>
-  kind === 'side' ? spec.height / 2 : spec.height - spec.slotCentreBelowTop;
+  kind === 'side'
+    ? (spec.height - FUTURES_LAMINATE_CLEARANCE) / 2
+    : spec.height - spec.slotCentreBelowTop;
+
+/** Height of the weight-saving holes cut in each Futures tab kind. */
+export const futuresTabHoleHeight = (kind: FuturesTabKind): number =>
+  kind === 'side' ? FUTURES_TAB_HOLES.height : FUTURES_TAB_HOLES.centreHeight;
 
 /** Number of weight-saving holes cut in each Futures tab kind. */
 export const futuresTabHoleCount = (kind: FuturesTabKind): number =>
@@ -150,7 +166,8 @@ export const futuresTabHoleCount = (kind: FuturesTabKind): number =>
 /** The holes as closed clockwise loops: top edge, round front end, bottom, round rear end. */
 export const futuresTabHoles = (kind: FuturesTabKind): TabSegment[][] => {
   const spec = FUTURES_TABS[kind];
-  const { length, height, gap, fromFront } = FUTURES_TAB_HOLES;
+  const { length, gap, fromFront } = FUTURES_TAB_HOLES;
+  const height = futuresTabHoleHeight(kind);
   const count = futuresTabHoleCount(kind);
   const r = height / 2;
   const half = length / 2 - r; // half the straight part

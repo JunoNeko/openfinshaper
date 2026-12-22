@@ -83,7 +83,8 @@ export const clearanceShortfall = (outline: Spline, c: RearClearance): number =>
     const A = k.ay + c.slope * k.ax;
     const B = k.by + c.slope * k.bx;
     const C = k.cy + c.slope * k.cx;
-    const ts = [0, 1, ...atX0.filter((h) => h.segment === seg).map((h) => h.t)];
+    const crossTs = atX0.filter((h) => h.segment === seg).map((h) => h.t);
+    const ts = [0, 1];
     const qa = 3 * A;
     const qb = 2 * B;
     if (Math.abs(qa) > 1e-15) {
@@ -98,6 +99,15 @@ export const clearanceShortfall = (outline: Spline, c: RearClearance): number =>
       const p = pointOn(k, t);
       if (p.x >= BEHIND) continue;
       worst = Math.max(worst, clearanceAt(c, p.x) - p.y);
+    }
+    for (const t of crossTs) {
+      const p = pointOn(k, t);
+      // Skip the root sitting on the tab's rear end at (0, 0).
+      if (p.y <= 1e-9) continue;
+      // Count x = 0 crossings that bound an x < 0 interval on this segment.
+      const prevBehind = pointOn(k, Math.max(0, t - 1e-6)).x < BEHIND;
+      const nextBehind = pointOn(k, Math.min(1, t + 1e-6)).x < BEHIND;
+      if (prevBehind || nextBehind) worst = Math.max(worst, clearanceAt(c, 0) - p.y);
     }
   });
   return worst;

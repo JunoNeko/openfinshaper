@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { RAD_TO_DEG } from '../constants';
 import type { Vec2 } from '../vec2';
 import {
+  FUTURES_LAMINATE_CLEARANCE,
   FUTURES_TABS,
   FUTURES_TAB_KINDS,
   futuresTabOutline,
@@ -166,9 +167,9 @@ describe.each(FIXTURE_TAB_KINDS)('futuresTabOutline(%s)', (kind) => {
 });
 
 describe('weight-saving holes', () => {
-  // The owner's measurements (mm): four slots 16 long, 8 tall, round-ended, 6.5 apart,
-  // the first 13 behind the front; centred on a 3/4" tab, level with the rear slot on a
-  // 1/2" tab.
+  // The owner's measurements (mm): four slots 16 long, round-ended, 6.5 apart,
+  // the first 13 behind the front; 8 tall and centred on a 3/4" tab, 6 tall and
+  // level with the rear slot on a 1/2" tab.
   const span = (h: readonly TabSegment[]) => {
     const xs = h.flatMap((s) => [s.from.x, s.to.x]);
     const ys = h.flatMap((s) => [s.from.y, s.to.y]);
@@ -182,29 +183,32 @@ describe('weight-saving holes', () => {
     };
   };
 
-  it.each(['side', 'centre'] as const)(
-    'cuts four 16 × 8 mm slots, 6.5 mm apart, on the %s tab',
-    (kind) => {
-      const { holes, spec } = futuresTabOutline(kind);
-      expect(holes).toHaveLength(4);
-      const spans = holes.map(span).sort((a, b) => b.x1 - a.x1); // front first
-      expect(spec.length - spans[0]!.x1).toBeCloseTo(1.3, 12);
-      spans.forEach((s, i) => {
-        expect(s.x1 - s.x0).toBeCloseTo(1.6, 12);
-        expect(s.y1 - s.y0).toBeCloseTo(0.8, 12);
-        if (i > 0) expect(spans[i - 1]!.x0 - s.x1).toBeCloseTo(0.65, 12);
-      });
-      // Clear of the rear slot (5.5 mm deep from the rear end).
-      expect(spans[3]!.x0).toBeGreaterThan(spec.slotArcCentreFromEnd + spec.slotDiameter / 2);
-    },
-  );
+  it.each([
+    ['side', 8],
+    ['centre', 6],
+  ] as const)('on the %s tab, cuts four 16 × %i mm slots, 6.5 mm apart', (kind, heightMm) => {
+    const { holes, spec } = futuresTabOutline(kind);
+    expect(holes).toHaveLength(4);
+    const spans = holes.map(span).sort((a, b) => b.x1 - a.x1); // front first
+    expect(spec.length - spans[0]!.x1).toBeCloseTo(1.3, 12);
+    spans.forEach((s, i) => {
+      expect(s.x1 - s.x0).toBeCloseTo(1.6, 12);
+      expect(s.y1 - s.y0).toBeCloseTo(heightMm / 10, 12);
+      if (i > 0) expect(spans[i - 1]!.x0 - s.x1).toBeCloseTo(0.65, 12);
+    });
+    // Clear of the rear slot (5.5 mm deep from the rear end).
+    expect(spans[3]!.x0).toBeGreaterThan(spec.slotArcCentreFromEnd + spec.slotDiameter / 2);
+  });
 
-  it('centres them on a 3/4" tab, and levels them with the rear slot on a 1/2" tab', () => {
+  it('centres them on a 3/4" box depth, and levels them with the rear slot on a 1/2" tab', () => {
     const mid = (kind: 'side' | 'centre') => {
       const s = span(futuresTabOutline(kind).holes[0]!);
       return (s.y0 + s.y1) / 2;
     };
-    expect(mid('side')).toBeCloseTo(FUTURES_TABS.side.height / 2, 12);
+    expect(mid('side')).toBeCloseTo(
+      (FUTURES_TABS.side.height - FUTURES_LAMINATE_CLEARANCE) / 2,
+      12,
+    );
     const c = FUTURES_TABS.centre;
     expect(mid('centre')).toBeCloseTo(c.height - c.slotCentreBelowTop, 12);
   });
@@ -217,15 +221,15 @@ describe('weight-saving holes', () => {
     }
   });
 
-  it('builds the 62.5 × 12.7 × 6.85 mm Futures Twinzer canard tab with 2 weight-saving holes', () => {
+  it('builds the 62.5 × 13.7 × 6.85 mm Futures Twinzer canard tab with 2 weight-saving holes', () => {
     const outline = futuresTabOutline('canard');
     const { spec, segments, front, holes } = outline;
     expect(FUTURES_TAB_KINDS).toContain('canard');
     expectNear(spec.length, 62.5);
-    expectNear(spec.height, 12.7);
+    expectNear(spec.height, 13.7);
     expectNear(spec.thickness, 6.85);
     expect(front.T.x).toBeCloseTo(6.25, 12);
-    expect(front.T.y).toBeCloseTo(1.27, 12);
+    expect(front.T.y).toBeCloseTo(1.37, 12);
     // Closed loop, positive counter-clockwise area
     for (let i = 0; i < segments.length; i++) {
       const a = segments[i]!;
@@ -233,10 +237,14 @@ describe('weight-saving holes', () => {
       expect(Math.hypot(a.to.x - b.from.x, a.to.y - b.from.y)).toBeLessThan(1e-12);
     }
     expect(signedArea(segments)).toBeGreaterThan(0);
-    // Two 16 × 8 mm holes, 6.5 mm apart, clear of rear U-slot (5.5 mm from rear)
+    // Two 16 × 6 mm holes, 6.5 mm apart, clear of rear U-slot (5.5 mm from rear)
     expect(holes).toHaveLength(2);
     const spans = holes.map(span).sort((a, b) => b.x1 - a.x1);
     expect(spec.length - spans[0]!.x1).toBeCloseTo(1.3, 12);
+    for (const s of spans) {
+      expect(s.x1 - s.x0).toBeCloseTo(1.6, 12);
+      expect(s.y1 - s.y0).toBeCloseTo(0.6, 12);
+    }
     expect(spans[0]!.x0 - spans[1]!.x1).toBeCloseTo(0.65, 12);
     expect(spans[1]!.x0).toBeGreaterThan(spec.slotArcCentreFromEnd + spec.slotDiameter / 2);
   });

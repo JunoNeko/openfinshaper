@@ -15,6 +15,7 @@ import {
   FUTURES_TABS,
   FUTURES_TAB_HOLES,
   futuresTabHoleCount,
+  futuresTabHoleHeight,
   futuresTabOutline,
   type FuturesTabKind,
 } from './futures-tab';
@@ -34,7 +35,8 @@ const tabArea = (kind: FuturesTabKind): number => {
   const corner = R * R - (Math.PI * R * R) / 4;
   const notch = polygonArea([front.T, front.U, front.A, front.D, front.B, vec2(spec.length, 0)]);
   // Weight-saving slots: a rectangle plus two half-discs each.
-  const { length, height } = FUTURES_TAB_HOLES;
+  const { length } = FUTURES_TAB_HOLES;
+  const height = futuresTabHoleHeight(kind);
   const count = futuresTabHoleCount(kind);
   const holes = count * ((length - height) * height + (Math.PI * height * height) / 4);
   return spec.length * spec.height - slot - corner - notch - holes;
