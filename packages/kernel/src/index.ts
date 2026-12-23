@@ -50,6 +50,7 @@ export * from './fin-design/smooth-blade';
 export * from './fin-design/panel-fit';
 export * from './fin-design/panel-nest';
 export * from './fin-design/fin-flex';
+export * from './fin-design/fin-reconstruct';
 export {
   defaultCanard,
   defaultFinDesign,

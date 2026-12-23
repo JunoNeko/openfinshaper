@@ -93,6 +93,9 @@ import { INSTAGRAM_URL } from '../seo/site';
 import { FlexAnalysisDialog } from './FlexAnalysisDialog';
 import { PanelSetupDialog } from './PanelSetupDialog';
 import { FitFinsOverlay } from './fit/FitFinsOverlay';
+import { CadImportDialog } from './CadImportDialog';
+import type { CadImportFormat } from './cad-import-loader';
+import type { ImportMesh3D } from '@openshaper/kernel';
 import { BUILD_COMMIT, BUILD_TIME, buildLabel } from '../build-info';
 import { FacingDialog, VECTOR_ACCEPT, readVectorFile } from './VectorImport';
 import type { Ghost } from './ghost';
@@ -1132,10 +1135,12 @@ type VectorPart = 'outline' | 'foil';
  * to it (`onImported`).
  */
 function FileButtons({
+  units,
   onSave,
   onOpened,
   onImported,
 }: {
+  units: LengthUnit;
   onSave: () => void;
   onOpened: (fileName?: string) => void;
   onImported: () => void;
@@ -1143,10 +1148,31 @@ function FileButtons({
   const input = useRef<HTMLInputElement>(null);
   const vectorInput = useRef<HTMLInputElement>(null);
   const profileInput = useRef<HTMLInputElement>(null);
+  const cadInput = useRef<HTMLInputElement>(null);
   // Which part the next vector file replaces, and the drawing waiting to be told its facing.
   const [importing, setImporting] = useState<VectorPart>('outline');
   const [pending, setPending] = useState<VectorPath[] | null>(null);
+  const [cadPending, setCadPending] = useState<{
+    fileName: string;
+    format: CadImportFormat;
+    meshes: readonly ImportMesh3D[];
+  } | null>(null);
+  const [cadLoading, setCadLoading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const openCad = async (file: File | undefined) => {
+    if (!file) return;
+    setCadLoading(true);
+    setProblem(null);
+    try {
+      const { loadCadFile } = await import('./cad-import-loader');
+      const loaded = await loadCadFile(file);
+      setCadPending(loaded);
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setCadLoading(false);
+    }
+  };
   const open = async (file: File | undefined) => {
     if (!file) return;
     try {
@@ -1212,6 +1238,11 @@ function FileButtons({
             { kind: 'action', label: 'Open fin…', onSelect: () => input.current?.click() },
             {
               kind: 'action',
+              label: cadLoading ? 'Loading 3D file…' : 'BETA - Import 3D fin (STEP/IGES/STL)…',
+              onSelect: () => cadInput.current?.click(),
+            },
+            {
+              kind: 'action',
               label: 'Import profile from fin…',
               onSelect: () => profileInput.current?.click(),
             },
@@ -1228,6 +1259,31 @@ function FileButtons({
           ]}
         />
       </MenuBar>
+      <input
+        ref={cadInput}
+        type="file"
+        accept=".step,.stp,.igs,.iges,.stl"
+        className="hidden"
+        aria-label="Import a 3D fin file (STEP, IGES, STL)"
+        onChange={(e) => {
+          void openCad(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+      {cadPending && (
+        <CadImportDialog
+          fileName={cadPending.fileName}
+          format={cadPending.format}
+          meshes={cadPending.meshes}
+          units={units}
+          onImport={(design, stem) => {
+            finStore.getState().load(design);
+            setCadPending(null);
+            onOpened(stem);
+          }}
+          onCancel={() => setCadPending(null)}
+        />
+      )}
       <input
         ref={vectorInput}
         type="file"
@@ -1733,6 +1789,7 @@ export function FinApp() {
             />
           </MenuBar>
           <FileButtons
+            units={units}
             onSave={save}
             onOpened={restart}
             onImported={() => setStarts((n) => n + 1)}
