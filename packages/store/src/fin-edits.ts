@@ -34,11 +34,13 @@ import {
   defaultSingleFin,
   defaultTwinFin,
   defaultFinDesign,
+  defaultCutaway,
   futuresKind,
   flatFace,
   knot,
   nacaSection,
   parseNaca4,
+  scaleSplineAbout,
   splineFromKnots,
   sub,
   validateFinDesign,
@@ -57,7 +59,7 @@ import {
 import { moveKnotEnd, setKnotContinuous, withoutEmptySpans } from './edits';
 
 /** The editable curves of a fin. */
-export type FinCurve = 'outline' | 'outside' | 'inside' | 'taper';
+export type FinCurve = 'outline' | 'cutaway' | 'outside' | 'inside' | 'taper';
 
 /**
  * Which foil the section curves (`outside`, `inside`) mean: 0 the root foil (foil sweep
@@ -85,6 +87,7 @@ export const withoutStackedPoints = (d: FinDesign): FinDesign => {
     return outside === s.outside && inside === s.inside ? s : { outside, inside };
   };
   const outline = withoutEmptySpans(d.outline);
+  const cutaway = d.cutaway && withoutEmptySpans(d.cutaway);
   const taper = withoutEmptySpans(d.taper);
   const section = sec(d.section);
   const tipSection = d.tipSection && sec(d.tipSection);
@@ -94,13 +97,22 @@ export const withoutStackedPoints = (d: FinDesign): FinDesign => {
   });
   const same =
     outline === d.outline &&
+    cutaway === d.cutaway &&
     taper === d.taper &&
     section === d.section &&
     tipSection === d.tipSection &&
     slices.every((sl, i) => sl === d.slices[i]);
   return same
     ? d
-    : { ...d, outline, taper, section, slices, ...(tipSection ? { tipSection } : {}) };
+    : {
+        ...d,
+        outline,
+        taper,
+        section,
+        slices,
+        ...(cutaway ? { cutaway } : {}),
+        ...(tipSection ? { tipSection } : {}),
+      };
 };
 
 /**
@@ -176,6 +188,8 @@ export const getFinCurve = (d: FinDesign, c: FinCurve, foil: FinFoilIndex = 0): 
   switch (c) {
     case 'outline':
       return d.outline;
+    case 'cutaway':
+      return d.cutaway ?? null;
     case 'outside':
       return getFoil(d, foil)?.outside ?? null;
     case 'inside':
@@ -230,6 +244,8 @@ export const withFinCurve = (
   switch (c) {
     case 'outline':
       return { ...d, outline: s };
+    case 'cutaway':
+      return { ...d, cutaway: s };
     // A face's edges move the other face's with them: the foil stays closed there.
     case 'outside':
       return sec
@@ -247,12 +263,27 @@ export const withFinCurve = (
  * was on the old outline, so it goes back to the default.
  */
 export const importedOutline = (d: FinDesign, outline: Spline): FinDesign => {
-  const { tipLine: _old, ...rest } = d;
+  const { tipLine: _old, cutaway: _oldCut, ...rest } = d;
   void _old;
+  void _oldCut;
   // placeOnBase leaves a fin already on the tab alone: come at it from another.
   const other = d.base === 'futures-side' ? 'futures-centre' : 'futures-side';
   return placeOnBase({ ...rest, outline, base: other }, d.base);
 };
+
+/** Set or clear the design's non-destructive rear-base cutaway spline. */
+export const setCutaway = (d: FinDesign, cutaway: Spline | null): FinDesign => {
+  if (cutaway === null) {
+    if (!d.cutaway) return d;
+    const { cutaway: _old, ...rest } = d;
+    void _old;
+    return rest;
+  }
+  return { ...d, cutaway };
+};
+
+/** Starter cutaway spline for `d` (used when entering cutaway mode with none set). */
+export const starterCutaway = (d: FinDesign): Spline => defaultCutaway(d);
 
 /**
  * `d` with its profile scaled by `k` about `about` (the tab frame, cm), evenly in both
@@ -269,7 +300,11 @@ export const scaledOutline = (d: FinDesign, k: number, about: Vec2): FinDesign =
       knot(f(kn.end), f(kn.tangentToPrev), f(kn.tangentToNext), kn.continuous, kn.other),
     ),
   );
-  return { ...d, outline };
+  return {
+    ...d,
+    outline,
+    ...(d.cutaway ? { cutaway: scaleSplineAbout(d.cutaway, k, about) } : {}),
+  };
 };
 
 /**
@@ -446,6 +481,7 @@ export const constrainKnot = (
   const end = index === 0 || index === s.knots.length - 1;
   if (!end) return p;
   const at = s.knots[index]!.end;
+  if (c === 'cutaway') return p;
   if (c === 'outline') return vec2(p.x, 0);
   if (c === 'taper' || edges) return vec2(at.x, p.y);
   return at; // a symmetric foil's edges: on the chord line
@@ -536,13 +572,16 @@ export const setDepth = (d: FinDesign, cm: number, currentDepth: number): FinDes
   if (!(cm > 0) || !(currentDepth > 0) || cm === currentDepth) return d;
   const f = cm / currentDepth;
   const m = (p: Vec2) => vec2(p.x, p.y * f);
-  return {
-    ...d,
-    outline: splineFromKnots(
-      d.outline.knots.map((k) =>
+  const scaleY = (s: Spline) =>
+    splineFromKnots(
+      s.knots.map((k) =>
         knot(m(k.end), m(k.tangentToPrev), m(k.tangentToNext), k.continuous, k.other, k.lock),
       ),
-    ),
+    );
+  return {
+    ...d,
+    outline: scaleY(d.outline),
+    ...(d.cutaway ? { cutaway: scaleY(d.cutaway) } : {}),
   };
 };
 

@@ -13,6 +13,7 @@ import {
   bladeTop,
   bladeSurfaceDeviation,
   cosineStations,
+  defaultCutaway,
   defaultFinDesign,
   defaultSingleFin,
   finTabOutline,
@@ -741,5 +742,37 @@ describe('exportFinStep: Futures Twinzer canard tab', () => {
     const t = finTabOutline('futures-canard');
     expect(t.length).toBeCloseTo(6.25, 12);
     expect(t.parts[0]!.holes).toHaveLength(2);
+  });
+});
+
+describe('exportFinStep: base cutaway', () => {
+  const base = defaultFinDesign('side', 'left');
+  const d = { ...base, cutaway: defaultCutaway(base) };
+  const step = exportFinStep(d, { timestamp: FIXED });
+  const m = parse(step);
+  const solids = solidsOf(m);
+  const blade = solids[0]!;
+
+  it('writes a closed, consistently oriented 6-face blade solid with the cutaway trimmed out', () => {
+    expect(solids.map((s) => s.name)).toEqual(['blade', 'tab']);
+    expect(blade.faces).toHaveLength(6);
+    const uses = new Map<number, boolean[]>();
+    for (const f of blade.faces) {
+      for (const [edge, sense] of allEdgesOf(m, f))
+        uses.set(edge, [...(uses.get(edge) ?? []), sense]);
+    }
+    for (const senses of uses.values()) expect(senses.sort()).toEqual([false, true]);
+  });
+
+  it('keeps the straight-through cutaway wall at full parent foil thickness at z = 0', () => {
+    const rootFace = blade.faces[4]!;
+    const pts = loopPolyline(m, rootFace);
+    const minRootX = Math.min(...pts.map((p) => p.x));
+    // Cutaway trims root trailing edge forward of 0 cm (parent root TE is at 0 cm).
+    expect(minRootX).toBeGreaterThan(1.5);
+    // Points right at the cutaway root corner span full foil thickness (> 2 mm = 0.2 cm).
+    const atCut = pts.filter((p) => p.x <= minRootX + 0.05);
+    const ySpread = Math.max(...atCut.map((p) => p.y)) - Math.min(...atCut.map((p) => p.y));
+    expect(ySpread).toBeGreaterThan(0.2);
   });
 });

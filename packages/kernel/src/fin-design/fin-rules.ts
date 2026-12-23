@@ -24,6 +24,7 @@ import {
   type FinSection,
 } from './fin-design';
 import { finClearanceShortfall } from './fin-clearance';
+import { CUTAWAY_MIN_ROOT_CHORD, cutawayRootTrailingX } from './fin-cutaway';
 import { lateralOffsetRange } from './fin-placement';
 import { FIN_BASES, US_BOX_HEAD, finTabOutline, futuresKind } from './fin-tab';
 
@@ -48,7 +49,8 @@ export type FinIssueCode =
   | 'cant-line-height'
   | 'cant-line-transition'
   | 'taper-span'
-  | 'taper-thickness';
+  | 'taper-thickness'
+  | 'cutaway';
 
 export interface FinIssue {
   readonly code: FinIssueCode;
@@ -311,6 +313,23 @@ const checkTaper = (d: FinDesign, issues: FinIssue[]): void => {
   }
 };
 
+const checkCutaway = (d: FinDesign, issues: FinIssue[]): void => {
+  const cut = d.cutaway;
+  if (!cut) return;
+  if (cut.curves.length === 0) {
+    issues.push({ code: 'cutaway', message: 'The cutaway has no curve.' });
+    return;
+  }
+  const le = first(d.outline);
+  const rootTe = cutawayRootTrailingX(d.outline, cut);
+  if (le.x - rootTe < CUTAWAY_MIN_ROOT_CHORD - EPS) {
+    issues.push({
+      code: 'cutaway',
+      message: `The cutaway leaves less than ${CUTAWAY_MIN_ROOT_CHORD * 10} mm of base ahead of it.`,
+    });
+  }
+};
+
 /** Every rule the design breaks; empty when it can be built. */
 export const validateFinDesign = (d: FinDesign): FinIssue[] => {
   const issues: FinIssue[] = [];
@@ -351,6 +370,7 @@ export const validateFinDesign = (d: FinDesign): FinIssue[] => {
     issues.push({ code: 'base', message: 'Unknown tab.' });
   }
   checkOutline(d, issues);
+  checkCutaway(d, issues);
   checkSection(d, issues);
   checkCantLines(d, issues);
   checkTaper(d, issues);

@@ -22,6 +22,12 @@ import { RAD_TO_DEG } from '../constants';
 import type { Coeffs } from '../bezier-curve';
 import type { Spline } from '../bezier-spline';
 import { crossings } from './curve-shape';
+import {
+  cutawayRegionPolygon,
+  pointInPolygon,
+  sampleCutawayCurve,
+  sampleSplineAdaptive,
+} from './fin-cutaway';
 import type { FinDesign } from './fin-design';
 import { futuresKind } from './fin-tab';
 import { futuresTabOutline, type FuturesTabKind } from './futures-tab';
@@ -116,8 +122,34 @@ export const clearanceShortfall = (outline: Spline, c: RearClearance): number =>
 /**
  * The design's shortfall against its own tab's clearance line (cm). Futures tabs only:
  * an FCS single tab drops straight into its plug, with no rocking.
+ *
+ * When a cutaway removes material behind the tab, only the remaining blade boundary
+ * (uncut outline + cutaway edge inside the parent outline) is tested for clearance.
  */
 export const finClearanceShortfall = (d: FinDesign): number => {
   const kind = futuresKind(d.base);
-  return kind ? clearanceShortfall(d.outline, rearClearance(kind)) : 0;
+  if (!kind) return 0;
+  const c = rearClearance(kind);
+  if (!d.cutaway) return clearanceShortfall(d.outline, c);
+  const region = cutawayRegionPolygon(d.cutaway, d.outline, 0.002);
+  if (region.length < 3) return clearanceShortfall(d.outline, c);
+  const outPts = sampleSplineAdaptive(d.outline, 0.002, 0.15);
+  let worst = 0;
+  for (const p of outPts) {
+    if (p.x >= BEHIND) continue;
+    if (pointInPolygon(p, region)) continue;
+    worst = Math.max(worst, clearanceAt(c, p.x) - p.y);
+  }
+  // Check the cutaway boundary itself where it runs behind the tab inside the blade.
+  const cutPts = sampleCutawayCurve(d.cutaway, 0.002);
+  for (const p of cutPts) {
+    if (p.x >= BEHIND || p.y < -1e-6) continue;
+    const hits = crossings(d.outline, 'y', Math.max(1e-6, p.y));
+    if (hits.length < 2) continue;
+    const xs = hits.map((h) => h.point.x);
+    if (p.x >= Math.min(...xs) - 1e-6 && p.x <= Math.max(...xs) + 1e-6) {
+      worst = Math.max(worst, clearanceAt(c, p.x) - p.y);
+    }
+  }
+  return worst;
 };

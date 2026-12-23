@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
+import { defaultCutaway } from './fin-cutaway';
 import { defaultFinDesign, defaultKeel, defaultTwinFin } from './fin-defaults';
 import { finMesh, FIN_MESH_PREVIEW } from './fin-mesh';
 import { finReadouts } from './fin-readouts';
@@ -89,6 +90,19 @@ describe('reconstructFinFromMeshes', () => {
     expect(res.design.cantLines![0]!.cant).toBeLessThan(-3);
     expect(res.issues).toEqual([]);
     expect(res.fit.rmsMm).toBeLessThan(0.25);
+  });
+
+  it('detects and reconstructs a straight-through rear-base cutaway cleanly', () => {
+    const base = defaultFinDesign('side', 'left');
+    const src = { ...base, cutaway: defaultCutaway(base) };
+    const res = reconstructFinFromMeshes(designToImportMeshes(src), {
+      fileName: 'Cutaway-Side-Left-Futures.step',
+    });
+    expect(res.detectedCutaway).toBe(true);
+    expect(res.design.cutaway).toBeDefined();
+    expect(res.issues).toEqual([]);
+    expect(res.fit.rmsMm).toBeLessThan(0.35);
+    expect(finReadouts(res.design).rootChord).toBeCloseTo(finReadouts(src).rootChord, 0);
   });
 
   it('extracts helpful defaults from filenames', () => {

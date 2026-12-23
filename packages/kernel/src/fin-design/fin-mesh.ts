@@ -18,6 +18,7 @@ import { vec2, type Vec2 } from '../vec2';
 import { splineExtremes } from './curve-shape';
 import { cosineStations, type FinLaminate, NO_LAMINATE } from './blade';
 import { sectionLoop } from './blade-surface';
+import { buildCutawayBladeMesh, type PlanformVertex } from './fin-cutaway';
 import { FIN_MIN_THICKNESS, finOutward, type FinDesign } from './fin-design';
 import { outlineCorners, smoothBlade } from './smooth-blade';
 import { finTabOutline } from './fin-tab';
@@ -201,19 +202,56 @@ const smoothBladeMesh = (
     const inside: Vert3[] = [];
     const outOff: number[] = [];
     const inOff: number[] = [];
+    const p2d: Vec2[] = [];
     for (const u of us) {
       const f = sb.faces(s, u);
       const [oo, io] = sb.offsets(s, u);
+      const pt = sb.point(s, u);
       // Along the root the first row sits exactly on the tab top; the layout's spline can
       // stray from it by a few microns beside a raised rear's corner.
-      const onRoot = s === 0 && sb.point(0, u).x >= rootEnd;
+      const onRoot = s === 0 && pt.x >= rootEnd;
       outside.push(onRoot ? { ...f.outside, z: 0 } : f.outside);
       inside.push(onRoot ? { ...f.inside, z: 0 } : f.inside);
       outOff.push(oo);
       inOff.push(io);
+      p2d.push(vec2(pt.x, onRoot ? 0 : pt.y));
     }
-    return { outside, inside, outOff, inOff };
+    return { outside, inside, outOff, inOff, p2d };
   });
+  if (d.cutaway) {
+    const cols = us.length;
+    const planformVerts: PlanformVertex[] = [];
+    for (let k = 0; k < rows.length; k++) {
+      const row = rows[k]!;
+      for (let j = 0; j < cols; j++) {
+        planformVerts.push({
+          p2d: row.p2d[j]!,
+          out3: row.outside[j]!,
+          in3: row.inside[j]!,
+          outOff: row.outOff[j]!,
+          inOff: row.inOff[j]!,
+        });
+      }
+    }
+    const planformTris: [number, number, number][] = [];
+    for (let k = 0; k < rows.length - 1; k++) {
+      for (let j = 0; j < cols - 1; j++) {
+        const v00 = k * cols + j;
+        const v01 = v00 + 1;
+        const v10 = (k + 1) * cols + j;
+        const v11 = v10 + 1;
+        planformTris.push([v00, v10, v11], [v00, v11, v01]);
+      }
+    }
+    return buildCutawayBladeMesh(
+      planformVerts,
+      planformTris,
+      d.cutaway,
+      d.outline,
+      sb.blade.outward,
+      Math.max(0.001, o.arcTolerance),
+    );
+  }
   const rings = rows.map((r) => sectionLoop(r).slice(0, -1));
   const m = builder();
   const ids = rings.map((ring) => ring.map((p) => m.add(p)));

@@ -85,6 +85,8 @@ export interface FinJson {
   /** Blade's sideways offset on the tab, mm, + outboard. */
   lateralOffset: number;
   outline: KnotJson[];
+  /** Non-destructive rear-base cutaway curve in the profile frame, mm. Absent: none. */
+  cutaway?: KnotJson[];
   section: SectionJson;
   /** Version 2: toe correction, deg, + toe in. Absent means 0. */
   toe?: number;
@@ -174,6 +176,7 @@ export const writeFinJson = (d: FinDesign, metadata?: Record<string, unknown>): 
     ...(d.weaveAngle ? { weaveAngle: d.weaveAngle } : {}),
     ...(d.foilOverhang ? { foilOverhang: true } : {}),
     outline: splineToJson(scaleSpline(d.outline, toMm, toMm)),
+    ...(d.cutaway ? { cutaway: splineToJson(scaleSpline(d.cutaway, toMm, toMm)) } : {}),
     section: sectionToJson(d.section),
     ...(d.slices.length
       ? {
@@ -244,6 +247,7 @@ const assertStructure = (doc: Record<string, unknown>): void => {
   if (!isNumber(doc.lateralOffset)) fail('Malformed fin: its sideways position is not a number');
   if (doc.units !== 'mm') fail('Malformed fin: units must be mm');
   assertCurve(doc.outline, 'outline');
+  if (doc.cutaway !== undefined) assertCurve(doc.cutaway, 'cutaway');
   assertCurve(doc.taper, 'taper');
   assertSection(doc.section, 'section');
   if (doc.cantLines !== undefined) {
@@ -310,6 +314,7 @@ export const readFinJson = (
     toe: doc.toe ?? 0,
     lateralOffset: toCm(doc.lateralOffset),
     outline: scaleSpline(splineFromJson(doc.outline), toCm, toCm),
+    ...(doc.cutaway ? { cutaway: scaleSpline(splineFromJson(doc.cutaway), toCm, toCm) } : {}),
     section: sectionFromJson(doc.section),
     slices: (doc.slices ?? []).map((sl) => ({
       height: sl.height,

@@ -62,11 +62,13 @@ import {
   newIssues,
   removeSlice,
   setCant,
+  setCutaway,
   setDepth,
   setHand,
   setFoilSplit,
   setInsideFace,
   setRootThickness,
+  starterCutaway,
   addCantLine,
   moveCantLine,
   removeCantLine,
@@ -118,6 +120,8 @@ export interface FinState {
    * slice. NACA presets and the inside-face buttons act on it too.
    */
   activeFoil: number;
+  /** Non-null while editing a base cutaway draft in Profile mode (Accept commits, Cancel discards). */
+  cutawayDraft: Spline | null;
 
   /** Open a design (a file, an autosave): history starts afresh. */
   load: (d: FinDesign) => void;
@@ -235,6 +239,16 @@ export interface FinState {
   resetThicknessPath: () => boolean;
   /** Toggle foiling a raised rear overhang down to trailing-edge thickness. */
   setFoilOverhang: (on: boolean) => boolean;
+  /** Enter Profile cutaway editing mode with the existing cutaway or a starter curve. */
+  startCutaway: () => void;
+  /** Commit the active cutaway draft to the design as one undo step and exit cutaway mode. */
+  acceptCutaway: () => boolean;
+  /** Discard the active cutaway draft without touching design or undo history. */
+  cancelCutaway: () => void;
+  /** Remove any committed cutaway from the design (and exit cutaway mode if active). */
+  removeCutaway: () => boolean;
+  /** Directly set or clear the cutaway spline (undoable). */
+  setCutaway: (cutaway: Spline | null) => boolean;
   /** Reshape foil `foil` so it is thickest at `fraction` of its chord. Wrap a drag in beginEdit / endEdit. */
   setFoilThickest: (foil: number, fraction: number) => boolean;
   /**
@@ -324,19 +338,44 @@ export const createFinStore = (): StoreApi<FinState> =>
       return commit(next, label);
     };
 
+    const activeCurve = (curve: FinCurve): Spline | null => {
+      const { design, cutawayDraft, activeFoil } = get();
+      if (!design) return null;
+      if (curve === 'cutaway' && cutawayDraft) return cutawayDraft;
+      return getFinCurve(design, curve, activeFoil);
+    };
+
+    const applyCurveDraftOrCommit = (
+      curve: FinCurve,
+      nextDesign: FinDesign | null,
+      label: string,
+    ): boolean => {
+      if (curve === 'cutaway' && get().cutawayDraft) {
+        const nextCut = nextDesign?.cutaway;
+        if (!nextCut) return false;
+        set({ cutawayDraft: nextCut });
+        return true;
+      }
+      return commit(nextDesign!, label);
+    };
+
     /** A drag from the knot's current spot toward `target`, clamped along the way. */
     const drag = (
+      curve: FinCurve,
       label: string,
       from: Vec2,
       target: Vec2,
       apply: (p: Vec2) => FinDesign | null,
     ): boolean => {
-      const { design } = get();
+      const { design, cutawayDraft } = get();
       if (!design) return false;
+      const baseDesign =
+        curve === 'cutaway' && cutawayDraft ? { ...design, cutaway: cutawayDraft } : design;
       const along = (t: number) =>
-        apply(vec2(from.x + (target.x - from.x) * t, from.y + (target.y - from.y) * t)) ?? design;
-      const next = clampEdit(design, along);
-      return next ? commit(next, label) : false;
+        apply(vec2(from.x + (target.x - from.x) * t, from.y + (target.y - from.y) * t)) ??
+        baseDesign;
+      const next = clampEdit(baseDesign, along);
+      return next ? applyCurveDraftOrCommit(curve, next, label) : false;
     };
 
     const editCurve = (
@@ -344,10 +383,17 @@ export const createFinStore = (): StoreApi<FinState> =>
       label: string,
       fn: (s: NonNullable<ReturnType<typeof getFinCurve>>) => FinDesign | null,
     ): boolean => {
-      const { design } = get();
-      const s = design && getFinCurve(design, curve, get().activeFoil);
+      const { design, cutawayDraft } = get();
+      const s = activeCurve(curve);
       if (!design || !s) return false;
-      return commitChecked(fn(s), label);
+      const next = fn(s);
+      if (!next) return false;
+      if (curve === 'cutaway' && cutawayDraft) {
+        const baseDesign = { ...design, cutaway: cutawayDraft };
+        if (newIssues(baseDesign, next).length > 0) return false;
+        return applyCurveDraftOrCommit(curve, next, label);
+      }
+      return commitChecked(next, label);
     };
 
     /**
@@ -381,6 +427,7 @@ export const createFinStore = (): StoreApi<FinState> =>
       selection: null,
       activeFoil: 0,
       activeCantLine: 0,
+      cutawayDraft: null,
 
       load: (d) =>
         set({
@@ -393,13 +440,15 @@ export const createFinStore = (): StoreApi<FinState> =>
           selection: null,
           activeFoil: 0,
           activeCantLine: 0,
+          cutawayDraft: null,
         }),
       newFin: (position, hand) => {
         if (!get().design) {
           get().load(newFin(position, hand));
           return;
         }
-        if (commit(newFin(position, hand), 'New fin')) set({ selection: null, activeFoil: 0 });
+        if (commit(newFin(position, hand), 'New fin'))
+          set({ selection: null, activeFoil: 0, cutawayDraft: null });
       },
       select: (selection) => {
         const cur = get().selection;
@@ -461,31 +510,31 @@ export const createFinStore = (): StoreApi<FinState> =>
       },
 
       moveControlPoint: (curve, index, p) => {
-        const s = get().design && getFinCurve(get().design!, curve, get().activeFoil);
+        const s = activeCurve(curve);
         if (!s || !s.knots[index]) return false;
         const from = s.knots[index]!.end;
         // Constrain the target, not each step: every constraint is a line or a point, so
         // the straight drag to a constrained target stays on it.
         const to = constrainKnot(s, curve, index, p, edgesFree(get().design!, get().activeFoil));
         if (to.x === from.x && to.y === from.y) return false;
-        return drag('Move control point', from, to, (q) =>
+        return drag(curve, 'Move control point', from, to, (q) =>
           withFinCurve(get().design!, curve, moveKnotEnd(s, index, q), get().activeFoil),
         );
       },
 
       moveTangent: (curve, index, which, p) => {
-        const s = get().design && getFinCurve(get().design!, curve, get().activeFoil);
+        const s = activeCurve(curve);
         const k = s?.knots[index];
         if (!s || !k) return false;
         const from = which === 'prev' ? k.tangentToPrev : k.tangentToNext;
-        return drag('Move handle', from, p, (q) =>
+        return drag(curve, 'Move handle', from, p, (q) =>
           withFinCurve(get().design!, curve, moveKnotTangent(s, index, which, q), get().activeFoil),
         );
       },
 
       moveControlPoints: (curve, indices, lead, p) => {
-        const { design, activeFoil } = get();
-        const s = design && getFinCurve(design, curve, activeFoil);
+        const { design, activeFoil, cutawayDraft } = get();
+        const s = activeCurve(curve);
         if (!design || !s || !s.knots[lead]) return false;
         const ids = [...new Set(indices)].filter((i) => s.knots[i]);
         if (ids.length <= 1) return get().moveControlPoint(curve, lead, p);
@@ -495,6 +544,8 @@ export const createFinStore = (): StoreApi<FinState> =>
         const dx = to.x - from.x;
         const dy = to.y - from.y;
         if (dx === 0 && dy === 0) return false;
+        const baseDesign =
+          curve === 'cutaway' && cutawayDraft ? { ...design, cutaway: cutawayDraft } : design;
         // Every point the same fraction t of the way, so they stop together.
         const at = (t: number): FinDesign => {
           let moved = s;
@@ -506,18 +557,25 @@ export const createFinStore = (): StoreApi<FinState> =>
               constrainKnot(s, curve, i, vec2(e.x + dx * t, e.y + dy * t), edges),
             );
           }
-          return withFinCurve(design, curve, moved, activeFoil);
+          return withFinCurve(baseDesign, curve, moved, activeFoil);
         };
-        const next = clampEdit(design, at);
-        return next ? commit(next, 'Move control points') : false;
+        const next = clampEdit(baseDesign, at);
+        return next ? applyCurveDraftOrCommit(curve, next, 'Move control points') : false;
       },
 
       addControlPoint: (curve, p) => {
-        const { design } = get();
-        const s = design && getFinCurve(design, curve, get().activeFoil);
+        const { design, cutawayDraft } = get();
+        const s = activeCurve(curve);
         if (!design || !s) return false;
         const r = insertKnotAt(s, p);
         if (!r) return false;
+        if (curve === 'cutaway' && cutawayDraft) {
+          const baseDesign = { ...design, cutaway: cutawayDraft };
+          const next = withFinCurve(baseDesign, curve, r.spline, get().activeFoil);
+          if (newIssues(baseDesign, next).length > 0) return false;
+          set({ cutawayDraft: r.spline, selection: { curve, index: r.index, kind: 'end' } });
+          return true;
+        }
         const ok = commitChecked(
           withFinCurve(design, curve, r.spline, get().activeFoil),
           'Add control point',
@@ -527,16 +585,22 @@ export const createFinStore = (): StoreApi<FinState> =>
       },
 
       addControlPointAfter: (curve, index) => {
-        const { design } = get();
-        const s = design && getFinCurve(design, curve, get().activeFoil);
+        const s = activeCurve(curve);
         const at = s && spanMidpoint(s, index);
         return at ? get().addControlPoint(curve, at) : false;
       },
 
       deleteControlPoint: (curve, index) => {
-        const { design } = get();
-        const s = design && getFinCurve(design, curve, get().activeFoil);
+        const { design, cutawayDraft } = get();
+        const s = activeCurve(curve);
         if (!design || !s || !canDeleteKnot(s, index)) return false;
+        if (curve === 'cutaway' && cutawayDraft) {
+          const nextSpline = deleteKnot(s, index);
+          const baseDesign = { ...design, cutaway: cutawayDraft };
+          if (newIssues(baseDesign, { ...design, cutaway: nextSpline }).length > 0) return false;
+          set({ cutawayDraft: nextSpline, selection: null });
+          return true;
+        }
         if (get().editing) set({ editing: false });
         const ok = commitChecked(
           withFinCurve(design, curve, deleteKnot(s, index), get().activeFoil),
@@ -547,11 +611,11 @@ export const createFinStore = (): StoreApi<FinState> =>
       },
 
       deleteSelectedPoints: () => {
-        const { design, selection, activeFoil } = get();
+        const { design, selection, activeFoil, cutawayDraft } = get();
         const ends = selectedEnds(selection);
         if (!design || !selection) return false;
         if (ends.length <= 1) return get().deleteControlPoint(selection.curve, selection.index);
-        const s = getFinCurve(design, selection.curve, activeFoil);
+        const s = activeCurve(selection.curve);
         if (!s) return false;
         // Highest index first, so the ones still to go keep their indices.
         let next = s;
@@ -559,6 +623,12 @@ export const createFinStore = (): StoreApi<FinState> =>
           if (canDeleteKnot(next, i)) next = deleteKnot(next, i);
         }
         if (next === s) return false;
+        if (selection.curve === 'cutaway' && cutawayDraft) {
+          const baseDesign = { ...design, cutaway: cutawayDraft };
+          if (newIssues(baseDesign, { ...design, cutaway: next }).length > 0) return false;
+          set({ cutawayDraft: next, selection: null });
+          return true;
+        }
         if (get().editing) set({ editing: false });
         const ok = commitChecked(
           withFinCurve(design, selection.curve, next, activeFoil),
@@ -758,6 +828,49 @@ export const createFinStore = (): StoreApi<FinState> =>
         const d = get().design;
         return !!d && commit(setFoilOverhang(d, on), on ? 'Foil overhang' : 'Flat overhang');
       },
+      startCutaway: () => {
+        const d = get().design;
+        if (!d) return;
+        const draft = d.cutaway ?? starterCutaway(d);
+        const mid = Math.min(1, draft.knots.length - 1);
+        set({
+          cutawayDraft: draft,
+          selection: { curve: 'cutaway', index: mid, kind: 'end' },
+        });
+      },
+      acceptCutaway: () => {
+        const { design, cutawayDraft } = get();
+        if (!design || !cutawayDraft) return false;
+        const ok = commitChecked(setCutaway(design, cutawayDraft), 'Apply cutaway');
+        if (ok || design.cutaway === cutawayDraft) {
+          set({ cutawayDraft: null, selection: null });
+          return true;
+        }
+        return false;
+      },
+      cancelCutaway: () => {
+        const sel = get().selection;
+        set({
+          cutawayDraft: null,
+          selection: sel?.curve === 'cutaway' ? null : sel,
+        });
+      },
+      removeCutaway: () => {
+        const d = get().design;
+        if (!d) return false;
+        if (!d.cutaway) {
+          get().cancelCutaway();
+          return true;
+        }
+        const ok = commitChecked(setCutaway(d, null), 'Remove cutaway');
+        if (ok) set({ cutawayDraft: null, selection: null });
+        return ok;
+      },
+      setCutaway: (cutaway) => {
+        const d = get().design;
+        if (!d) return false;
+        return commitChecked(setCutaway(d, cutaway), cutaway ? 'Apply cutaway' : 'Remove cutaway');
+      },
       moveSlice: (foil, height) => {
         const d = get().design;
         if (!d) return false;
@@ -777,6 +890,7 @@ export const createFinStore = (): StoreApi<FinState> =>
           past: past.slice(0, -1),
           future: [{ design, label: prev.label }, ...future],
           editing: false,
+          cutawayDraft: null,
           selection: validSelection(prev.design, selection, get().activeFoil),
           activeFoil: validFoil(prev.design, get().activeFoil),
         });
@@ -790,6 +904,7 @@ export const createFinStore = (): StoreApi<FinState> =>
           past: [...past, { design, label: next.label }],
           future: future.slice(1),
           editing: false,
+          cutawayDraft: null,
           selection: validSelection(next.design, selection, get().activeFoil),
           activeFoil: validFoil(next.design, get().activeFoil),
         });

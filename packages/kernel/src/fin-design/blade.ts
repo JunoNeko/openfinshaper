@@ -33,6 +33,7 @@ import { vec2, type Vec2 } from '../vec2';
 import { DEG_TO_RAD } from '../constants';
 import type { Vert3 } from '../mesh';
 import { crossings, splineExtremes, yAtX } from './curve-shape';
+import { cutawayRegionPolygon, cutawayTrailingXAt } from './fin-cutaway';
 import { smoothBladeOf } from './smooth-blade';
 import {
   FIN_MIN_THICKNESS,
@@ -799,16 +800,39 @@ const boundaryPointAtHeight = (
  * placement checks, the foil analysis's cuts and the STEP surface. Each station's profile
  * point is found on the blade's layout; a point in the gap under a hook takes the nearest.
  */
+const cutawayCache = new WeakMap<Spline, readonly Vec2[]>();
+
+/** Effective horizontal chord at height `h`, applying any non-destructive cutaway. */
+export const effectiveChordAt = (
+  b: PreparedBlade,
+  h: number,
+): { readonly leading: number; readonly trailing: number; readonly trimmed: boolean } => {
+  const { leading, trailing: rawTrailing } = chordAt(b, h);
+  const cut = b.design.cutaway;
+  if (!cut) return { leading, trailing: rawTrailing, trimmed: false };
+  let poly = cutawayCache.get(cut);
+  if (!poly) {
+    poly = cutawayRegionPolygon(cut, b.design.outline, 0.002);
+    cutawayCache.set(cut, poly);
+  }
+  const cutX = cutawayTrailingXAt(cut, b.design.outline, h, poly);
+  if (cutX !== null && cutX > rawTrailing + 1e-6) {
+    const trailing = Math.min(leading - 0.05, cutX);
+    return { leading, trailing, trimmed: true };
+  }
+  return { leading, trailing: rawTrailing, trimmed: false };
+};
+
 export const bladeSection = (
   b: PreparedBlade,
   h: number,
   stations: readonly number[] = DEFAULT_CHORD_STATIONS,
 ): BladeSection => {
-  const { leading, trailing } = chordAt(b, h);
+  const { leading, trailing, trimmed } = effectiveChordAt(b, h);
   const chord = leading - trailing;
   const sb = smoothBladeOf(b);
   const mapLE = boundaryPointAtHeight(sb, leading, h, 0);
-  const mapTE = boundaryPointAtHeight(sb, trailing, h, 1);
+  const mapTE = trimmed ? null : boundaryPointAtHeight(sb, trailing, h, 1);
   // Keep boundary alignment strictly local to each edge (within EDGE_BLEND of the chord)
   // and bounded to < 2% of the chord so xQuery stays strictly monotonic and sharp edge
   // corners or hooks never carry an offset across the blade's interior.
@@ -824,7 +848,7 @@ export const bladeSection = (
   for (const u of stations) {
     const x = leading + (trailing - leading) * u;
     const wLE = u < EDGE_BLEND ? 1 - smoother(u / EDGE_BLEND) : 0;
-    const wTE = u > 1 - EDGE_BLEND ? 1 - smoother((1 - u) / EDGE_BLEND) : 0;
+    const wTE = !trimmed && u > 1 - EDGE_BLEND ? 1 - smoother((1 - u) / EDGE_BLEND) : 0;
     const xQuery = x + dLE * wLE + dTE * wTE;
     let at: { s: number; u: number };
     if (u <= 0 && useLE) {
@@ -841,7 +865,9 @@ export const bladeSection = (
       // the last row). Snapped onto the last row whenever near it, an end near the tip point
       // (where the rows close up, past the tip line) was carried to the tip point, a jog in
       // the exported edge (owner testing, eggplant.fin.json).
-      const onSide = !(u > 0 && u < 1);
+      // When trimmed by a cutaway, the trailing end (u >= 1) sits strictly inside the
+      // parent blade and keeps its full parent foil thickness rather than snapping to u = 1.
+      const onSide = u <= 0 || (u >= 1 && !trimmed);
       const toTop = 1 - found.s;
       at = found;
       if (onSide) {
@@ -861,7 +887,7 @@ export const bladeSection = (
         };
         if (toTop < 0.02) consider(1, found.u);
         if (found.u < 0.02) consider(found.s, 0);
-        if (found.u > 0.98) consider(found.s, 1);
+        if (!trimmed && found.u > 0.98) consider(found.s, 1);
       }
     }
     const f = sb.faces(at.s, at.u);

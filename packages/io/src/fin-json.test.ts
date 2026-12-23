@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  defaultCutaway,
   defaultFinDesign,
   defaultKeel,
   defaultSingleFin,
@@ -309,6 +310,28 @@ describe('.fin.json versions', () => {
     expect(doc.weaveAngle).toBe(25);
     expect(readFinJson(JSON.stringify(doc)).design.weaveAngle).toBe(25);
     expect(() => readFinJson(JSON.stringify({ ...doc, weaveAngle: 'bad' }))).toThrow(/weave/);
+  });
+
+  it('writes a cutaway spline in mm and reads it back losslessly', () => {
+    const base = defaultFinDesign('side', 'left');
+    expect(JSON.parse(writeFinJson(base)).cutaway).toBeUndefined();
+    const withCut = { ...base, cutaway: defaultCutaway(base) };
+    const doc = JSON.parse(writeFinJson(withCut));
+    expect(doc.cutaway).toHaveLength(withCut.cutaway.knots.length);
+    const back = readFinJson(JSON.stringify(doc)).design;
+    expect(back.cutaway).toBeDefined();
+    back.cutaway!.knots.forEach((k, i) => {
+      const orig = withCut.cutaway.knots[i]!;
+      expect(k.end.x).toBeCloseTo(orig.end.x, 10);
+      expect(k.end.y).toBeCloseTo(orig.end.y, 10);
+      expect(k.tangentToPrev.x).toBeCloseTo(orig.tangentToPrev.x, 10);
+      expect(k.tangentToNext.y).toBeCloseTo(orig.tangentToNext.y, 10);
+    });
+  });
+
+  it('rejects a damaged cutaway', () => {
+    const doc = JSON.parse(writeFinJson(defaultFinDesign('side', 'left')));
+    expect(() => readFinJson(JSON.stringify({ ...doc, cutaway: [] }))).toThrow(/cutaway/);
   });
 
   it('reads and drops a tip rounding, now the thickness path shapes the tip', () => {

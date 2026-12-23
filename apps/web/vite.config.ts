@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { addCspToHeaders, buildCsp, inlineScripts, scriptHash } from './tools/csp';
+import { occtCspPlugin } from './tools/occt-csp-patch';
 import { assertEditorPrecache, rewriteAppShellUrl } from './tools/precache-guard';
 
 const SITE_URL = (process.env.VITE_SITE_URL ?? 'https://openfinshaper.com').replace(/\/+$/, '');
@@ -84,6 +85,7 @@ export default defineConfig({
     __BUILD_TIME__: JSON.stringify(BUILD_TIME),
   },
   plugins: [
+    occtCspPlugin(),
     react(),
     tailwindcss(),
     VitePWA({

@@ -21,12 +21,10 @@
  * The frame is blade.ts's: the blade is fixed and the tab is placed under it.
  */
 import { NO_LAMINATE, prepareBlade, rootThickestFaces, type FinLaminate } from './blade';
-import { clearanceShortfall, rearClearance } from './fin-clearance';
+import { finClearanceShortfall } from './fin-clearance';
+import { shiftSplineX } from './fin-cutaway';
 import { FIN_MAX_FRONT_OVERHANG, finOutward, type FinDesign } from './fin-design';
 import { US_BOX_HEAD, baseTrailingRoot, finTabOutline, futuresKind, type FinBase } from './fin-tab';
-import { splineFromKnots } from '../bezier-spline';
-import { knot } from '../knot';
-import { vec2, type Vec2 } from '../vec2';
 
 const outwardOf = (d: FinDesign): 1 | -1 => finOutward(d.hand);
 
@@ -93,17 +91,11 @@ export const leadingRootRange = (d: FinDesign): { min: number; max: number } => 
   return { min: tab.length, max: Math.max(tab.length, chord) };
 };
 
-const shiftOutline = (d: FinDesign, dx: number): FinDesign => {
-  const m = (p: Vec2) => vec2(p.x + dx, p.y);
-  return {
-    ...d,
-    outline: splineFromKnots(
-      d.outline.knots.map((k) =>
-        knot(m(k.end), m(k.tangentToPrev), m(k.tangentToNext), k.continuous, k.other, k.lock),
-      ),
-    ),
-  };
-};
+const shiftOutline = (d: FinDesign, dx: number): FinDesign => ({
+  ...d,
+  outline: shiftSplineX(d.outline, dx),
+  ...(d.cutaway ? { cutaway: shiftSplineX(d.cutaway, dx) } : {}),
+});
 
 /**
  * Move the fin `dx` cm toward the nose (negative: toward the tail). Forward stops hard
@@ -117,8 +109,7 @@ export const nudgeFore = (d: FinDesign, dx: number): FinDesign => {
   let to = Math.min(max, Math.max(min, le + dx));
   const kind = futuresKind(d.base);
   if (to < le && kind) {
-    const c = rearClearance(kind);
-    const clear = (x: number) => clearanceShortfall(shiftOutline(d, x - le).outline, c) <= 1e-9;
+    const clear = (x: number) => finClearanceShortfall(shiftOutline(d, x - le)) <= 1e-9;
     if (!clear(le)) to = le;
     else if (!clear(to)) {
       // Moving back only adds shortfall, so bisect for the last clear position.

@@ -276,4 +276,11 @@ export interface FinDesign {
    * the depth. Absent means 0°.
    */
   readonly weaveAngle?: number;
+  /**
+   * Non-destructive rear-base cutaway curve in the profile frame (cm). The parent
+   * {@link outline} is foiled smoothly first, then this curve trims straight through the
+   * finished blade from the base (knots[0]) up and back across the trailing edge
+   * (knots[last]). Absent means no cutaway.
+   */
+  readonly cutaway?: Spline;
 }

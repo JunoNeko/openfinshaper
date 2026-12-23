@@ -125,6 +125,16 @@ function ReconstructedPreview({ design }: { design: FinDesign }) {
             strokeWidth={1.8}
             vectorEffect="non-scaling-stroke"
           />
+          {design.cutaway && (
+            <path
+              d={splinePath(design.cutaway)}
+              fill="none"
+              stroke="#E2E8F0"
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
         </svg>
       </div>
       <div className="flex flex-col rounded-md border border-border bg-[#0A1424] p-2">
@@ -326,6 +336,9 @@ export function CadImportDialog({
                 </span>
                 {res.detectedRaisedRear && (
                   <span className="text-foreground">Raised rear detected</span>
+                )}
+                {res.detectedCutaway && (
+                  <span className="text-foreground">Base cutaway detected</span>
                 )}
               </div>
             </div>

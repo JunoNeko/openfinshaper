@@ -10,6 +10,7 @@ import type { Coeffs } from '../bezier-curve';
 import { RAD_TO_DEG } from '../constants';
 import type { Vec2 } from '../vec2';
 import { splineExtremes } from './curve-shape';
+import { cutawayRemovedArea, cutawayRootTrailingX } from './fin-cutaway';
 import type { FinDesign } from './fin-design';
 import { finTabOutline } from './fin-tab';
 
@@ -57,13 +58,17 @@ const cubicGreen = (k: Coeffs): number => {
  * leading-edge root → tip → trailing-edge root, front to back over the top, which is
  * counter-clockwise; `abs` keeps a reversed chain from reading negative.
  */
-export const finArea = (d: FinDesign): number =>
-  Math.abs(d.outline.coeffs.reduce((sum, k) => sum + cubicGreen(k), 0));
+export const finArea = (d: FinDesign): number => {
+  const full = Math.abs(d.outline.coeffs.reduce((sum, k) => sum + cubicGreen(k), 0));
+  return d.cutaway ? Math.max(0, full - cutawayRemovedArea(d.outline, d.cutaway)) : full;
+};
 
 export const finReadouts = (d: FinDesign): FinReadouts => {
   const knots = d.outline.knots;
   const le = knots[0]!.end;
-  const te = knots[knots.length - 1]!.end;
+  const teX = d.cutaway
+    ? cutawayRootTrailingX(d.outline, d.cutaway)
+    : knots[knots.length - 1]!.end.x;
   const tip = splineExtremes(d.outline, 'y').max.point;
   const tabFront = finTabOutline(d.base, d.outline).length;
   return {
@@ -71,7 +76,7 @@ export const finReadouts = (d: FinDesign): FinReadouts => {
     depth: tip.y,
     tip,
     sweep: Math.atan2(le.x - tip.x, tip.y) * RAD_TO_DEG,
-    rootChord: le.x - te.x,
+    rootChord: Math.max(0, le.x - teX),
     frontOverhang: le.x - tabFront,
   };
 };

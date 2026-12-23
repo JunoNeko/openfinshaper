@@ -110,6 +110,7 @@ export interface FinReconstructResult {
   readonly appliedBaseCutCm: number;
   readonly detectedSymmetric: boolean;
   readonly detectedRaisedRear: boolean;
+  readonly detectedCutaway: boolean;
   readonly detectedCantLine: boolean;
   readonly detectedControlSections: number;
   readonly fit: FinImportFitMetrics;
@@ -1092,12 +1093,138 @@ const fitCantProfile = (
   return { cant: Math.round(fullCantDeg * 10) / 10, cantLines: [] };
 };
 
-/** Fit the blade's 2D profile spline from horizontal slice LE/TE points (root y = 0, rising then falling). */
+interface DetectedCutaway {
+  /** Index into `slices` where the cutaway meets the normal trailing edge. */
+  readonly joinIdx: number;
+  /** Height (cm) where the cutaway meets the normal trailing edge. */
+  readonly zJoin: number;
+  /** Root trailing-edge x (raw bladeMesh coords) of the cutaway wall at z = 0. */
+  readonly cutRootX: number;
+  /** Smoothly extrapolated parent trailing-edge x at z = 0 (strictly < cutRootX). */
+  readonly parentRootX: number;
+  /** Smooth extrapolated parent TE x(z) for z in [0, zJoin]. */
+  readonly parentTeAt: (z: number) => number;
+}
+
+/**
+ * Detect a straight-through milled rear-base cutaway in the imported blade mesh.
+ *
+ * A straight-through cutaway leaves a blunt, full-foil-thickness wall along the lower
+ * trailing edge (`teThick` markedly thicker than the upper trailing edge) and departs the
+ * base steeply (`|dx/dz| <= 1.8`, unlike a shallow raised-rear clearance overhang).
+ */
+const detectBaseCutaway = (
+  slices: readonly RawSlice[],
+  depth: number,
+  bladeMesh: BoardMesh,
+): DetectedCutaway | null => {
+  if (slices.length < 16) return null;
+  const n = CHORD_US.length;
+  const teThick = (sl: RawSlice): number => sl.yPlus[n - 1]! - sl.yMinus[n - 1]!;
+
+  // Reference upper trailing-edge thickness: median across mid-blade [35%..72%].
+  const midThicks = slices
+    .filter((sl) => sl.z >= depth * 0.35 && sl.z <= depth * 0.72)
+    .map(teThick)
+    .sort((a, b) => a - b);
+  if (midThicks.length < 4) return null;
+  const refTeThick = midThicks[Math.floor(midThicks.length / 2)]!;
+
+  // Lowest slices near the root must show a genuinely blunt cutaway wall.
+  const lowSlices = slices.filter((sl) => sl.z <= Math.min(0.5, depth * 0.055));
+  const lowCheck = lowSlices.length >= 2 ? lowSlices : slices.slice(0, 3);
+  const lowMedThick = lowCheck.map(teThick).sort((a, b) => a - b)[Math.floor(lowCheck.length / 2)]!;
+  if (lowMedThick < Math.max(refTeThick * 1.4, refTeThick + 0.08)) return null;
+
+  // Measure actual root trailing-edge x from mesh vertices at z <= 0.015 cm.
+  const pos = bladeMesh.positions;
+  let rootMinX = Infinity;
+  let rootMaxX = -Infinity;
+  let rootCount = 0;
+  for (let i = 0; i < pos.length; i += 3) {
+    if (pos[i + 2]! <= 0.015) {
+      const x = pos[i]!;
+      if (x < rootMinX) rootMinX = x;
+      if (x > rootMaxX) rootMaxX = x;
+      rootCount++;
+    }
+  }
+  const cutRootX = rootCount >= 4 && rootMaxX > rootMinX + 0.5 ? rootMinX : slices[0]!.teX;
+
+  // Distinguish a steep cutaway from a shallow raised-rear board-clearance underside:
+  // a raised rear sweeps back gently (< 29° above horizontal, |dx/dz| > 1.8) right off z = 0.
+  const lowProbe = slices.find((sl) => sl.z >= Math.min(0.28, depth * 0.03)) ?? slices[1]!;
+  const baseDxDz = (cutRootX - lowProbe.teX) / Math.max(0.05, lowProbe.z);
+  if (baseDxDz > 1.8) return null;
+
+  // Walk upward from z = 0 to find where teThick settles back to the normal trailing edge
+  // (3 consecutive slices within tolerance).
+  const thickTol = refTeThick + Math.max(0.015, refTeThick * 0.08);
+  const maxJoinZ = depth * 0.52;
+  let joinIdx = -1;
+  for (let i = 2; i < slices.length - 4; i++) {
+    if (slices[i]!.z > maxJoinZ) break;
+    if (slices[i]!.z < 0.35) continue;
+    if (
+      teThick(slices[i]!) <= thickTol &&
+      teThick(slices[i + 1]!) <= thickTol &&
+      teThick(slices[i + 2]!) <= thickTol
+    ) {
+      joinIdx = i;
+      break;
+    }
+  }
+  if (joinIdx < 2) return null;
+
+  // Ensure we didn't stop inside a rapid trailing-edge bend just below the true merge point.
+  const upperEnd = Math.min(slices.length - 2, joinIdx + 8);
+  const upperSlope =
+    (slices[upperEnd]!.teX - slices[joinIdx + 2]!.teX) /
+    Math.max(0.1, slices[upperEnd]!.z - slices[joinIdx + 2]!.z);
+  while (joinIdx < slices.length - 6 && slices[joinIdx]!.z < maxJoinZ) {
+    const localSlope =
+      (slices[joinIdx + 1]!.teX - slices[joinIdx]!.teX) /
+      Math.max(0.02, slices[joinIdx + 1]!.z - slices[joinIdx]!.z);
+    if (Math.abs(localSlope - upperSlope) <= Math.max(0.25, Math.abs(upperSlope) * 0.45)) break;
+    joinIdx++;
+  }
+
+  const zJoin = slices[joinIdx]!.z;
+  const xJoin = slices[joinIdx]!.teX;
+  if (!(zJoin >= 0.35 && zJoin <= maxJoinZ)) return null;
+
+  // Extrapolate the smooth upper trailing edge linearly from the window right above zJoin
+  // down to z = 0 (linear extrapolation never curves back wildly on swept fins).
+  const fitWin = slices.filter(
+    (sl, idx) =>
+      idx >= joinIdx && sl.z <= Math.min(depth * 0.7, zJoin + Math.max(2.2, depth * 0.22)),
+  );
+  if (fitWin.length < 3) return null;
+  let sZZ = 0;
+  let sZX = 0;
+  for (const sl of fitWin) {
+    const dz = sl.z - zJoin;
+    const dx = sl.teX - xJoin;
+    sZZ += dz * dz;
+    sZX += dz * dx;
+  }
+  // Constrained through (zJoin, xJoin): slope = sum(dz * dx) / sum(dz^2).
+  const slope = sZZ > 1e-6 ? sZX / sZZ : 0;
+  const parentTeAt = (z: number): number => xJoin + slope * (z - zJoin);
+  const parentRootX = parentTeAt(0);
+  // Cutaway must remove at least 2 mm forward of the extrapolated parent trailing-edge root.
+  if (!(cutRootX > parentRootX + 0.2)) return null;
+
+  return { joinIdx, zJoin, cutRootX, parentRootX, parentTeAt };
+};
+
+/** Fit the blade's 2D profile spline (and optional cutaway spline) from horizontal slices. */
 const fitOutlineSpline = (
   slices: readonly RawSlice[],
   depth: number,
   bladeMesh: BoardMesh,
-): { readonly outline: Spline; readonly hasRaisedRear: boolean } => {
+  cutawayInfo: DetectedCutaway | null,
+): { readonly outline: Spline; readonly cutaway?: Spline; readonly hasRaisedRear: boolean } => {
   // Use exact root-plane mesh vertices (z <= 0.015 cm) for LE/TE when available.
   const first = slices[0]!;
   const second = slices[Math.min(1, slices.length - 1)]!;
@@ -1122,7 +1249,7 @@ const fitOutlineSpline = (
     leRootRaw = rootMaxX;
     teRootRaw = rootMinX;
   }
-  const teShift = teRootRaw;
+  const teShift = cutawayInfo ? cutawayInfo.parentRootX : teRootRaw;
 
   // Find actual apex x at the very top of the blade (within 0.15 mm of depth).
   let tipXSum = 0;
@@ -1145,29 +1272,46 @@ const fitOutlineSpline = (
   }
   lePts.push(vec2(tipX, depth));
 
-  // Build strictly falling TE points from (tipX, depth) down to (0, 0).
+  // Build strictly falling parent TE points from (tipX, depth) down to (0, 0).
   const tePts: Vec2[] = [vec2(tipX, depth)];
-  for (let i = slices.length - 1; i >= 0; i--) {
-    const sl = slices[i]!;
-    if (sl.z > 0.02 && sl.z < depth - 0.02) {
-      tePts.push(vec2(sl.teX - teShift, sl.z));
+  if (cutawayInfo) {
+    for (let i = slices.length - 1; i >= cutawayInfo.joinIdx; i--) {
+      const sl = slices[i]!;
+      if (sl.z > 0.02 && sl.z < depth - 0.02) {
+        tePts.push(vec2(sl.teX - teShift, sl.z));
+      }
     }
+    // Smooth extrapolated parent trailing edge below zJoin down to (0, 0).
+    for (let k = 3; k >= 1; k--) {
+      const z = (cutawayInfo.zJoin * k) / 4;
+      tePts.push(vec2(cutawayInfo.parentTeAt(z) - teShift, z));
+    }
+    tePts.push(vec2(0, 0));
+  } else {
+    for (let i = slices.length - 1; i >= 0; i--) {
+      const sl = slices[i]!;
+      if (sl.z > 0.02 && sl.z < depth - 0.02) {
+        tePts.push(vec2(sl.teX - teShift, sl.z));
+      }
+    }
+    tePts.push(vec2(0, 0));
   }
-  tePts.push(vec2(0, 0));
 
-  // Detect a raised-rear overhang corner on the lower half of the trailing edge:
-  // a sharp minimum in x that sits well behind the root (x < -0.25 cm) and above the base.
+  // Detect a raised-rear overhang corner on the lower half of the trailing edge (only when not a cutaway).
   let rearIdx = -1;
   let rearMinX = 0;
-  for (let i = 1; i < tePts.length - 1; i++) {
-    const pt = tePts[i]!;
-    if (pt.y <= depth * 0.45 && pt.y >= 0.15 && pt.x < rearMinX) {
-      rearMinX = pt.x;
-      rearIdx = i;
+  if (!cutawayInfo) {
+    for (let i = 1; i < tePts.length - 1; i++) {
+      const pt = tePts[i]!;
+      if (pt.y <= depth * 0.45 && pt.y >= 0.15 && pt.x < rearMinX) {
+        rearMinX = pt.x;
+        rearIdx = i;
+      }
     }
   }
   // Confirm it turns forward toward the root (not just a monotonic backward-swept base).
-  const hasRaisedRear = rearIdx > 0 && rearIdx < tePts.length - 2 && rearMinX < -0.25;
+  const hasRaisedRear =
+    !cutawayInfo && rearIdx > 0 && rearIdx < tePts.length - 2 && rearMinX < -0.25;
 
   const leSegs = fitCubicChain(lePts, 0.006, 5, 'y');
   let teSegs: (readonly [Vec2, Vec2, Vec2, Vec2])[];
@@ -1203,7 +1347,60 @@ const fitOutlineSpline = (
     sharpJoins.add(leSegs.length);
   }
 
-  return { outline: segmentsToSpline(allSegs, sharpJoins, 'y'), hasRaisedRear };
+  let cutaway: Spline | undefined;
+  if (cutawayInfo) {
+    // Collect cutaway points from base (cutRootX, 0) up to (teX(zJoin), zJoin), plus small
+    // clean overshoots past y = 0 and past the trailing edge so clipping leaves zero slivers.
+    const rawCut: Vec2[] = [vec2(cutawayInfo.cutRootX - teShift, 0)];
+    for (let i = 0; i <= cutawayInfo.joinIdx; i++) {
+      const sl = slices[i]!;
+      if (sl.z > 0.015) rawCut.push(vec2(sl.teX - teShift, sl.z));
+    }
+    // Check for a sharp knee (e.g. a vertical-to-horizontal cutaway corner) using a ~1.5 mm
+    // span on each side so densely spaced slices don't hide a tight fillet corner.
+    let kneeIdx = -1;
+    let worstCos = 0.6; // > ~53° turn
+    for (let i = 1; i < rawCut.length - 1; i++) {
+      const b = rawCut[i]!;
+      let ia = i - 1;
+      while (ia > 0 && Math.hypot(b.x - rawCut[ia]!.x, b.y - rawCut[ia]!.y) < 0.15) ia--;
+      let ic = i + 1;
+      while (ic < rawCut.length - 1 && Math.hypot(rawCut[ic]!.x - b.x, rawCut[ic]!.y - b.y) < 0.15)
+        ic++;
+      const a = rawCut[ia]!;
+      const c = rawCut[ic]!;
+      const v1 = vec2(b.x - a.x, b.y - a.y);
+      const v2 = vec2(c.x - b.x, c.y - b.y);
+      const l1 = Math.hypot(v1.x, v1.y);
+      const l2 = Math.hypot(v2.x, v2.y);
+      if (l1 > 0.08 && l2 > 0.08) {
+        const cosA = (v1.x * v2.x + v1.y * v2.y) / (l1 * l2);
+        if (cosA < worstCos) {
+          worstCos = cosA;
+          kneeIdx = i;
+        }
+      }
+    }
+    const baseEntry = vec2(rawCut[0]!.x, -0.15);
+    const teExit = vec2(rawCut[rawCut.length - 1]!.x - 0.25, rawCut[rawCut.length - 1]!.y);
+    let cutSegs: (readonly [Vec2, Vec2, Vec2, Vec2])[];
+    const cutSharp = new Set<number>();
+    if (kneeIdx > 0 && kneeIdx < rawCut.length - 1) {
+      const lower = fitCubicChain([baseEntry, ...rawCut.slice(0, kneeIdx + 1)], 0.008, 2, 'y');
+      const upper = fitCubicChain([...rawCut.slice(kneeIdx), teExit], 0.008, 3, 'y');
+      cutSharp.add(lower.length);
+      cutSegs = [...lower, ...upper];
+    } else {
+      cutSegs = fitCubicChain([baseEntry, ...rawCut, teExit], 0.008, 4, 'y');
+    }
+    cutaway = segmentsToSpline(cutSegs, cutSharp, 'y');
+  }
+
+  return {
+    outline: segmentsToSpline(allSegs, sharpJoins, 'y'),
+    ...(cutaway ? { cutaway } : {}),
+    hasRaisedRear,
+  };
 };
 
 /** Fit the thickness taper curve (fraction along thickness spine -> thickness cm). */
@@ -1471,8 +1668,15 @@ export const reconstructFinFromMeshes = (
     }
   }
 
-  // 1. Extract base foil section from lower blade slices.
-  const baseFoilSlices = slices.filter((sl) => sl.z >= depth * 0.04 && sl.z <= depth * 0.25);
+  // 0. Detect any straight-through base/trailing-edge cutaway before fitting the base foil.
+  const cutawayInfo = detectBaseCutaway(slices, depth, bladeMesh);
+
+  // 1. Extract base foil section from uncut lower blade slices (above any cutaway).
+  const foilLoZ = cutawayInfo ? Math.max(depth * 0.04, cutawayInfo.zJoin + 0.15) : depth * 0.04;
+  const foilHiZ = cutawayInfo
+    ? Math.min(depth * 0.55, Math.max(depth * 0.25, cutawayInfo.zJoin + depth * 0.2))
+    : depth * 0.25;
+  const baseFoilSlices = slices.filter((sl) => sl.z >= foilLoZ && sl.z <= foilHiZ);
   const { section: baseSection, isFlatInside } = extractSectionFromSlices(
     baseFoilSlices.length >= 2 ? baseFoilSlices : slices.slice(0, 4),
     outward,
@@ -1483,8 +1687,13 @@ export const reconstructFinFromMeshes = (
   const canHaveBaseCant = position !== 'centre' && futuresKind(base) !== null;
   const { cant, cantLines } = fitCantProfile(slices, depth, outward, isFlatInside, canHaveBaseCant);
 
-  // 3. Fit outline spline (including raised-rear overhang detection).
-  const { outline, hasRaisedRear } = fitOutlineSpline(slices, depth, bladeMesh);
+  // 3. Fit outline spline (and optional cutaway spline or raised-rear overhang).
+  const { outline, cutaway, hasRaisedRear } = fitOutlineSpline(
+    slices,
+    depth,
+    bladeMesh,
+    cutawayInfo,
+  );
 
   // 4. Determine minimum thickness from the thinnest tip slice (clamped to valid limits).
   const topSlice = slices[slices.length - 1]!;
@@ -1511,6 +1720,7 @@ export const reconstructFinFromMeshes = (
     base: defaultFinBase(position),
     toe: 0,
     outline,
+    ...(cutaway ? { cutaway } : {}),
     lateralOffset: 0,
     section: baseSection,
     slices: [],
@@ -1587,6 +1797,7 @@ export const reconstructFinFromMeshes = (
     appliedBaseCutCm,
     detectedSymmetric,
     detectedRaisedRear: hasRaisedRear,
+    detectedCutaway: Boolean(cutaway),
     detectedCantLine: cantLines.length > 0,
     detectedControlSections: extraSlices.length,
     fit,

@@ -20,7 +20,13 @@ export const PointTools = memo(function PointTools({ store }: { store: StoreApi<
   const sel = useFinState(store, (s) => s.selection);
   const design = useFinState(store, (s) => s.design);
   const activeFoil = useFinState(store, (s) => s.activeFoil);
-  const spline = sel && design ? getFinCurve(design, sel.curve, activeFoil) : null;
+  const cutawayDraft = useFinState(store, (s) => s.cutawayDraft);
+  const spline =
+    sel && design
+      ? sel.curve === 'cutaway' && cutawayDraft
+        ? cutawayDraft
+        : getFinCurve(design, sel.curve, activeFoil)
+      : null;
   const k = sel && spline ? spline.knots[sel.index] : undefined;
   const interior = !!spline && !!sel && sel.index > 0 && sel.index < spline.knots.length - 1;
   const s = store.getState;

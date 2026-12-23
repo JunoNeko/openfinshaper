@@ -811,8 +811,33 @@ function OutlineTools({
   onUnitChange: (unit: FinUnit) => void;
 }) {
   const design = useFinState(finStore, (s) => s.design);
+  const editingCutaway = useFinState(finStore, (s) => s.cutawayDraft !== null);
   const depth = useMemo(() => (design ? finReadouts(design).depth : 0), [design]);
   if (!design) return null;
+  if (editingCutaway) {
+    return (
+      <>
+        <PointTools store={finStore} />
+        <Tooltip label="Apply this straight-through cutaway to the foiled fin">
+          <Button variant="selected" size="sm" onClick={() => finStore.getState().acceptCutaway()}>
+            Accept cutaway
+          </Button>
+        </Tooltip>
+        {design.cutaway && (
+          <Tooltip label="Remove the cutaway and restore the full parent blade">
+            <Button variant="outline" size="sm" onClick={() => finStore.getState().removeCutaway()}>
+              Remove cutaway
+            </Button>
+          </Tooltip>
+        )}
+        <Tooltip label="Cancel cutaway edits without changing the fin (Esc)">
+          <Button variant="outline" size="sm" onClick={() => finStore.getState().cancelCutaway()}>
+            Cancel
+          </Button>
+        </Tooltip>
+      </>
+    );
+  }
   return (
     <>
       <LenField
@@ -822,6 +847,22 @@ function OutlineTools({
         onCommit={(cm) => finStore.getState().setDepth(cm)}
       />
       <PointTools store={finStore} />
+      <Tooltip
+        label={
+          design.cutaway
+            ? 'Edit the non-destructive rear-base cutaway'
+            : 'Add a non-destructive straight-through rear-base cutaway'
+        }
+      >
+        <Button
+          variant={design.cutaway ? 'selected' : 'outline'}
+          size="sm"
+          aria-pressed={Boolean(design.cutaway)}
+          onClick={() => finStore.getState().startCutaway()}
+        >
+          Cutaway
+        </Button>
+      </Tooltip>
       <Tooltip label="Add a control section: set the foil on a line across the fin">
         <Button
           variant="outline"

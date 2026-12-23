@@ -11,9 +11,11 @@
 import {
   FIN_MAX_FRONT_OVERHANG,
   clearanceAt,
+  cutawayDisplayPolygon,
   finTabOutline,
   futuresKind,
   rearClearance,
+  sampleCutawayCurve,
   tabProfilePoints,
   type FinBase,
   type Spline,
@@ -27,7 +29,7 @@ import {
   type Viewport,
 } from '@openshaper/render2d';
 import { TIP_FOIL, type FinState } from '@openshaper/store';
-import { Tooltip } from '@openshaper/ui';
+import { Button, Tooltip } from '@openshaper/ui';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 import { fmtLen, type LengthUnit } from '../format';
@@ -57,6 +59,12 @@ const TAB_FILL = 'rgba(138,155,179,0.18)';
 const TAB_LINE = 'rgba(138,155,179,0.7)';
 const LIMIT = 'rgba(249,115,22,0.85)';
 const SCALE_LINE = 'rgba(56,189,248,0.9)';
+const MUTED_OUTLINE = 'rgba(148,163,184,0.45)';
+const MUTED_SWEEP = 'rgba(148,163,184,0.4)';
+const CUTAWAY_DRAFT_FILL = 'rgba(226,232,240,0.15)';
+const CUTAWAY_DRAFT_STROKE = '#E2E8F0';
+const CUTAWAY_SAVED_FILL = 'rgba(10,20,36,0.42)';
+const CUTAWAY_SAVED_STROKE = 'rgba(203,213,225,0.72)';
 
 /** Each tab's profile and its holes in the blade frame (tab top at y = 0), for drawing. */
 const tabPolygons = (base: FinBase, outline?: Spline) => {
@@ -123,16 +131,18 @@ export const FinOutlinePane = memo(function FinOutlinePane({
   const selection = useFinState(store, (s) => s.selection);
   const activeFoil = useFinState(store, (s) => s.activeFoil);
   const activeCantLine = useFinState(store, (s) => s.activeCantLine);
+  const cutawayDraft = useFinState(store, (s) => s.cutawayDraft);
+  const editingCutaway = cutawayDraft !== null;
   const position = design?.position ?? 'side';
   const guides = useMemo(
     () =>
-      design
+      design && !editingCutaway
         ? [
             ...sliceGuides(design, activeFoil, units, 'y'),
             ...cantLineGuides(design, activeCantLine, units),
           ]
         : [],
-    [design, activeFoil, activeCantLine, units],
+    [design, editingCutaway, activeFoil, activeCantLine, units],
   );
   const guideHandlers = useMemo(() => sliceGuideHandlers(store, 'y'), [store]);
 
@@ -164,9 +174,20 @@ export const FinOutlinePane = memo(function FinOutlinePane({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [scaling]);
+  useEffect(() => {
+    if (editingCutaway && scaling) setScaling(false);
+  }, [editingCutaway, scaling]);
+  useEffect(() => {
+    if (!editingCutaway) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') store.getState().cancelCutaway();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editingCutaway, store]);
   const box = useMemo(
-    () => (scaling && design ? scaleBox(design.outline) : null),
-    [scaling, design],
+    () => (scaling && !editingCutaway && design ? scaleBox(design.outline) : null),
+    [scaling, editingCutaway, design],
   );
   const markerHandlers = useMemo(() => {
     const h = withGhostHandles(sweepMarkerHandlers(store), ghost, onGhost);
@@ -200,19 +221,21 @@ export const FinOutlinePane = memo(function FinOutlinePane({
   const ghostRightDrag = useGhostRightDrag(ghost, onGhost);
   const markers = useMemo(
     () =>
-      box
-        ? [
-            {
-              id: SCALE_BLOCK,
-              at: box.corner,
-              color: SCALE_LINE,
-              label: 'Drag to scale the fin',
-              square: true,
-              first: true,
-            },
-          ]
-        : [...(sweep?.markers ?? []), ...(ghost ? ghostMarkers(ghost) : [])],
-    [box, sweep, ghost],
+      editingCutaway
+        ? []
+        : box
+          ? [
+              {
+                id: SCALE_BLOCK,
+                at: box.corner,
+                color: SCALE_LINE,
+                label: 'Drag to scale the fin',
+                square: true,
+                first: true,
+              },
+            ]
+          : [...(sweep?.markers ?? []), ...(ghost ? ghostMarkers(ghost) : [])],
+    [editingCutaway, box, sweep, ghost],
   );
   // Real size, standing on the tab top in the middle of the fin.
   const makeGhostHere = useCallback(
@@ -225,10 +248,16 @@ export const FinOutlinePane = memo(function FinOutlinePane({
     [design],
   );
 
-  const layers = useMemo(
-    () => (design ? [{ id: 'outline', spline: design.outline, editable: true }] : []),
-    [design],
-  );
+  const layers = useMemo(() => {
+    if (!design) return [];
+    if (cutawayDraft) {
+      return [
+        { id: 'outline', spline: design.outline, editable: false, color: MUTED_OUTLINE },
+        { id: 'cutaway', spline: cutawayDraft, editable: true, color: CUTAWAY_DRAFT_STROKE },
+      ];
+    }
+    return [{ id: 'outline', spline: design.outline, editable: true }];
+  }, [design, cutawayDraft]);
 
   const drawUnder = useCallback(
     (
@@ -289,31 +318,31 @@ export const FinOutlinePane = memo(function FinOutlinePane({
           });
         };
         // The sweep's start and end: thin lines; the one whose foil is being edited
-        // glows. Click either to edit its foil.
+        // glows. Greyed out while shaping a cutaway.
         ctx.lineCap = 'round';
         for (const [foil, line] of [
           [0, sweep.base],
           [TIP_FOIL, sweep.tip],
         ] as const) {
           path(line);
-          if (activeFoil === foil) {
+          if (!editingCutaway && activeFoil === foil) {
             ctx.strokeStyle = SWEEP_BAND;
             ctx.lineWidth = 10;
             ctx.stroke();
           }
-          ctx.strokeStyle = SWEEP_LINE;
-          ctx.lineWidth = activeFoil === foil ? 2 : 1.25;
+          ctx.strokeStyle = editingCutaway ? MUTED_SWEEP : SWEEP_LINE;
+          ctx.lineWidth = !editingCutaway && activeFoil === foil ? 2 : 1.25;
           ctx.stroke();
         }
         // The thickness path.
         path(sweep.path);
         ctx.setLineDash([6, 4]);
-        ctx.strokeStyle = PATH_COLOR;
+        ctx.strokeStyle = editingCutaway ? MUTED_SWEEP : PATH_COLOR;
         ctx.lineWidth = 1.5;
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.font = FIN_CANVAS_FONT;
-        ctx.fillStyle = SWEEP_LINE;
+        ctx.fillStyle = editingCutaway ? MUTED_SWEEP : SWEEP_LINE;
         // Labels placed in pixels from their lines, so they read at any zoom.
         const mid = (pts: readonly { x: number; y: number }[]) =>
           toScreen(pts[Math.floor(pts.length / 2)]!);
@@ -323,6 +352,64 @@ export const FinOutlinePane = memo(function FinOutlinePane({
         const t = mid(sweep.tip);
         ctx.textAlign = 'left';
         ctx.fillText('Tip foil', t.x + 12, t.y + 4);
+        ctx.restore();
+      }
+
+      // When editing a cutaway, show muted non-interactive parent profile knots and the
+      // shaded dashed cutaway wedge; otherwise subtly indicate any committed cutaway.
+      if (cutawayDraft) {
+        ctx.save();
+        // Faint parent outline knots (greyed out, non-interactive).
+        for (const k of design.outline.knots) {
+          const e = toScreen(k.end);
+          ctx.fillStyle = MUTED_OUTLINE;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const wedge = cutawayDisplayPolygon(cutawayDraft, design.outline);
+        if (wedge.length >= 3) {
+          ctx.beginPath();
+          wedge.forEach((p, i) => {
+            const s = toScreen(p);
+            if (i === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          ctx.closePath();
+          ctx.fillStyle = CUTAWAY_DRAFT_FILL;
+          ctx.fill();
+          ctx.setLineDash([5, 4]);
+          ctx.strokeStyle = CUTAWAY_DRAFT_STROKE;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (design.cutaway) {
+        ctx.save();
+        const wedge = cutawayDisplayPolygon(design.cutaway, design.outline);
+        if (wedge.length >= 3) {
+          ctx.beginPath();
+          wedge.forEach((p, i) => {
+            const s = toScreen(p);
+            if (i === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          ctx.closePath();
+          ctx.fillStyle = CUTAWAY_SAVED_FILL;
+          ctx.fill();
+        }
+        const cutPts = sampleCutawayCurve(design.cutaway, 0.004);
+        if (cutPts.length >= 2) {
+          ctx.beginPath();
+          cutPts.forEach((p, i) => {
+            const s = toScreen(p);
+            if (i === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          ctx.strokeStyle = CUTAWAY_SAVED_STROKE;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
@@ -356,23 +443,41 @@ export const FinOutlinePane = memo(function FinOutlinePane({
         ctx.restore();
       }
     },
-    [design, tab, tabLen, outlineMinX, kind, sweep, activeFoil, ghost, box, units],
+    [
+      design,
+      tab,
+      tabLen,
+      outlineMinX,
+      kind,
+      sweep,
+      activeFoil,
+      editingCutaway,
+      cutawayDraft,
+      ghost,
+      box,
+      units,
+    ],
   );
 
   const onBackgroundClick = useCallback(
     (at: { x: number; y: number }, unitsPerPx: number) => {
+      if (editingCutaway) return;
       // A click off the block puts the Scale tool away.
       if (scaling) return setScaling(false);
       const foil = sweep && pickSweepLine(sweep, at, unitsPerPx);
       if (foil !== null && foil !== undefined) store.getState().setActiveFoil(foil);
     },
-    [sweep, store, scaling],
+    [editingCutaway, sweep, store, scaling],
   );
 
   const handlers = useMemo(() => curveEditorHandlers(store), [store]);
+  const activeCurves = useMemo(
+    () => (editingCutaway ? (['cutaway'] as const) : (['outline'] as const)),
+    [editingCutaway],
+  );
   return (
     <div className="relative h-full">
-      {onGhost && (
+      {onGhost && !editingCutaway && (
         <GhostControl
           what="vector outline"
           ghost={ghost ?? null}
@@ -380,23 +485,45 @@ export const FinOutlinePane = memo(function FinOutlinePane({
           onGhost={onGhost}
         />
       )}
-      <Tooltip label="Scale the fin: drag the box's corner block">
-        <button
-          type="button"
-          aria-label="Scale the fin"
-          aria-pressed={scaling}
-          className={`absolute left-2 z-10 grid h-8 w-8 place-items-center rounded-md ${onGhost ? 'top-11' : 'top-2'} ${scaling ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-          onClick={() => setScaling((on) => !on)}
+      {!editingCutaway && (
+        <Tooltip label="Scale the fin: drag the box's corner block">
+          <button
+            type="button"
+            aria-label="Scale the fin"
+            aria-pressed={scaling}
+            className={`absolute left-2 z-10 grid h-8 w-8 place-items-center rounded-md ${onGhost ? 'top-11' : 'top-2'} ${scaling ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+            onClick={() => setScaling((on) => !on)}
+          >
+            <ScaleIcon />
+          </button>
+        </Tooltip>
+      )}
+      {editingCutaway && (
+        <div
+          role="toolbar"
+          aria-label="Cutaway actions"
+          className="absolute right-2 top-2 z-10 flex items-center gap-1.5 rounded-md border border-border bg-card/95 px-2 py-1.5 shadow-md backdrop-blur-sm"
         >
-          <ScaleIcon />
-        </button>
-      </Tooltip>
+          <span className="mr-1 text-xs font-medium text-muted-foreground">Cutaway</span>
+          <Button variant="selected" size="sm" onClick={() => store.getState().acceptCutaway()}>
+            Accept
+          </Button>
+          {design?.cutaway && (
+            <Button variant="outline" size="sm" onClick={() => store.getState().removeCutaway()}>
+              Remove
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => store.getState().cancelCutaway()}>
+            Cancel
+          </Button>
+        </div>
+      )}
       <FinCurveEditor
         gridStep={gridStep}
         label="Profile"
         layers={layers}
-        selection={pickFromSelection(selection, ['outline'])}
-        alsoSelected={alsoFromSelection(selection, ['outline'])}
+        selection={pickFromSelection(selection, activeCurves)}
+        alsoSelected={alsoFromSelection(selection, activeCurves)}
         frameBounds={frameBounds}
         yScale={FRONT_LEFT}
         frameKey={`${position}-${base}-${frameKey}`}

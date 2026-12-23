@@ -61,11 +61,13 @@ import {
   outlineFeatureHeights,
   bladeTravel,
   cosineStations,
+  effectiveChordAt,
   prepareBlade,
   type BladeSection,
   type FinLaminate,
   type PreparedBlade,
 } from './blade';
+import { cutawayJoinHeight } from './fin-cutaway';
 import { smoothBladeOf } from './smooth-blade';
 import type { FinDesign } from './fin-design';
 
@@ -159,6 +161,10 @@ const creaseHeights = (b: PreparedBlade, topZ: number): number[] => {
     .slice(1, -1)
     .filter((k) => !k.continuous)
     .map((k) => k.end.x * b.depth);
+  if (d.cutaway) {
+    const joinH = cutawayJoinHeight(d.cutaway, d.outline);
+    if (joinH !== null && joinH > 0.01 && joinH < topZ - 0.01) hs.push(joinH);
+  }
   return [...new Set(hs)].filter((h) => h > 0 && h < topZ).sort((p, q) => p - q);
 };
 
@@ -246,12 +252,15 @@ const withTipClosureRows = (
 ): { heights: number[]; breaks: number[] } => {
   const creases = at.breaks.map((i) => at.heights[i]!);
   const top = at.heights[at.heights.length - 1]!;
-  const maxStep = 0.15; // 1.5 mm of combined LE+TE horizontal travel per span near the tip
+  const maxStep = 0.15; // 1.5 mm of combined LE+TE horizontal travel per span near the tip or cutaway
+  const joinH = b.design.cutaway ? cutawayJoinHeight(b.design.cutaway, b.design.outline) : null;
   const out: number[] = [at.heights[0]!];
   const subdivide = (h0: number, h1: number, depth: number) => {
-    if (depth < 6 && h1 - h0 > 1e-4 && h1 >= top - 0.5) {
-      const c0 = chordAt(b, h0);
-      const c1 = chordAt(b, h1);
+    const inTip = h1 >= top - 0.5;
+    const inCutaway = joinH !== null && h0 <= joinH + 0.05;
+    if (depth < 6 && h1 - h0 > 1e-4 && (inTip || inCutaway)) {
+      const c0 = effectiveChordAt(b, h0);
+      const c1 = effectiveChordAt(b, h1);
       const travel = Math.abs(c1.leading - c0.leading) + Math.abs(c1.trailing - c0.trailing);
       if (travel > maxStep) {
         const mid = (h0 + h1) / 2;
@@ -290,7 +299,7 @@ const fitOnce = (
   // Parameters along the blade by exact cumulative edge travel across the fitted heights
   // (rather than the coarse bladeEdges table, which linearises the final 0.1 mm under a
   // flat top and distorts v-spacing right where the tip closes).
-  const chords = heights.map((h) => chordAt(b, h));
+  const chords = heights.map((h) => effectiveChordAt(b, h));
   const cum = new Float64Array(heights.length);
   for (let i = 1; i < heights.length; i++) {
     cum[i] =
