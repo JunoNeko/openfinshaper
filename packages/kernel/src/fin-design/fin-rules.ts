@@ -117,6 +117,8 @@ const checkOutline = (d: FinDesign, issues: FinIssue[]): void => {
         message: `A US box head is at most ${US_BOX_HEAD.maxLength * 10} mm: move the fin back, or shorten its base.`,
       });
     }
+  } else if (d.base === 'gbox') {
+    // Gbox has no fore/aft fin position restrictions.
   } else if (le.x < tab.length - EPS || te.x > EPS) {
     // An FCS tab drops straight into its plug: the blade's root must cover all of it.
     issues.push({

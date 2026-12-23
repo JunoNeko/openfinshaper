@@ -70,9 +70,10 @@ export const lateralOffsetRange = (d: FinDesign): { min: number; max: number } =
 
 /**
  * Fore-aft limits on the leading-edge root's x (cm), from the design's tab. Futures: on
- * the tab, overhanging its front by no more than the grub-screw allowance. FCS: the tab
- * stays wholly under the blade's root, so the leading-edge root is at or ahead of the
- * tab's front and the trailing-edge root at or behind its rear.
+ * the tab, overhanging its front by no more than the grub-screw allowance. Gbox: free
+ * fore-aft placement (no position restrictions). FCS / Modii: the tab stays wholly under
+ * the blade's root, so the leading-edge root is at or ahead of the tab's front and the
+ * trailing-edge root at or behind its rear.
  */
 export const leadingRootRange = (d: FinDesign): { min: number; max: number } => {
   // A US box head moves with the fin: there is nothing to slide along.
@@ -84,6 +85,7 @@ export const leadingRootRange = (d: FinDesign): { min: number; max: number } => 
     const chord = knots[0]!.end.x - knots[knots.length - 1]!.end.x;
     return { min: chord, max: Math.max(chord, US_BOX_HEAD.maxLength - US_BOX_HEAD.noseAhead) };
   }
+  if (d.base === 'gbox') return { min: -Infinity, max: Infinity };
   const tab = finTabOutline(d.base, d.outline);
   if (futuresKind(d.base)) return { min: 0, max: tab.length + FIN_MAX_FRONT_OVERHANG };
   const knots = d.outline.knots;

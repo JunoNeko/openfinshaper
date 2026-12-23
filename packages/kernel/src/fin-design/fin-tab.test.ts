@@ -326,11 +326,22 @@ describe('the Gbox base', () => {
     expect(validateFinDesign(d)).toEqual([]);
   });
 
-  it('asks for the tab under the base of a fin too short to cover it', () => {
-    const d = placeOnBase(defaultCanard('left'), 'gbox');
-    expect(validateFinDesign(d).map((i) => i.message)).toContain(
-      'The tab must sit wholly under the fin’s base.',
-    );
+  it('allows unrestricted fore/aft placement on a Gbox tab, including short bases', () => {
+    const canard = placeOnBase(defaultCanard('left'), 'gbox');
+    expect(validateFinDesign(canard)).toEqual([]);
+
+    const d = placeOnBase(defaultFinDesign('side', 'left'), 'gbox');
+    expect(leadingRootRange(d)).toEqual({ min: -Infinity, max: Infinity });
+
+    // Moving far forward (trailing edge well ahead of tab rear) is allowed.
+    const forward = nudgeFore(d, 5);
+    expect(forward.outline.knots[forward.outline.knots.length - 1]!.end.x).toBeGreaterThan(2);
+    expect(validateFinDesign(forward)).toEqual([]);
+
+    // Moving far back (leading edge well behind tab front) is allowed.
+    const back = nudgeFore(d, -5);
+    expect(back.outline.knots[0]!.end.x).toBeLessThan(t.length);
+    expect(validateFinDesign(back)).toEqual([]);
   });
 
   it('meshes as one closed shell, with nothing in the notch', () => {
