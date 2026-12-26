@@ -26,6 +26,7 @@ import { Button, Tooltip } from '@openshaper/ui';
 import { useMemo, useState, type ReactNode } from 'react';
 import { NumericInput } from '../components/numeric-input';
 import { fmtLen, fmtThick, type LengthUnit } from '../format';
+import { readStored, writeStored } from '../persisted';
 import { useSyncedText } from '../use-numeric-field';
 
 /** Matches `@openshaper/render3d`'s G10 defaults without pulling Three.js into the main chunk. */
@@ -73,6 +74,40 @@ export const VIEW_DISPLAY_DEFAULT: ViewDisplayState = {
   tint: 'g10',
   g10Layers: DEFAULT_G10_LAYERS,
   lightFollow: true,
+};
+
+const VIEW_DISPLAY_KEY = 'bs.fin.display';
+
+const clampG10Layers = (n: number): number =>
+  Math.max(G10_LAYER_LIMITS.min, Math.min(G10_LAYER_LIMITS.max, Math.round(n)));
+
+/** Read the user's last 3D view options (mode, tint, G10 layer count, lighting) from storage. */
+export const readViewDisplay = (): ViewDisplayState =>
+  readStored<ViewDisplayState>(VIEW_DISPLAY_KEY, VIEW_DISPLAY_DEFAULT, (v) => {
+    const s = (v ?? {}) as Partial<Record<keyof ViewDisplayState, unknown>>;
+    const mode: FinDisplayMode =
+      s.mode === 'shaded' || s.mode === 'g10' || s.mode === 'translucent'
+        ? s.mode
+        : VIEW_DISPLAY_DEFAULT.mode;
+    const tint: FinTranslucentTint =
+      s.tint === 'g10' || s.tint === 'red' || s.tint === 'amber'
+        ? s.tint
+        : VIEW_DISPLAY_DEFAULT.tint;
+    const g10Layers =
+      typeof s.g10Layers === 'number' && Number.isFinite(s.g10Layers)
+        ? clampG10Layers(s.g10Layers)
+        : VIEW_DISPLAY_DEFAULT.g10Layers;
+    const lightFollow =
+      typeof s.lightFollow === 'boolean' ? s.lightFollow : VIEW_DISPLAY_DEFAULT.lightFollow;
+    return { mode, tint, g10Layers, lightFollow };
+  });
+
+/** Persist the user's chosen 3D view options across reloads and sessions. */
+export const writeViewDisplay = (state: ViewDisplayState): void => {
+  writeStored(VIEW_DISPLAY_KEY, {
+    ...state,
+    g10Layers: clampG10Layers(state.g10Layers),
+  });
 };
 
 const DISPLAY_MODES: readonly { id: FinDisplayMode; label: string }[] = [

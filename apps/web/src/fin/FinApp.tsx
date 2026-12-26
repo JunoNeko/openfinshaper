@@ -67,8 +67,9 @@ import { LaminateInfoDialog, LaminateWeaveIcon } from './LaminateIndicator';
 import {
   SECTION_DEFAULT,
   SectionOverlay,
+  readViewDisplay,
   useSectionCuts,
-  VIEW_DISPLAY_DEFAULT,
+  writeViewDisplay,
   type SectionState,
   type ViewDisplayState,
 } from './SectionAnalysis';
@@ -1721,7 +1722,11 @@ export function FinApp() {
   }, []);
   const units = useMemo(() => finLengthUnit(settings), [settings]);
   const [view3d, setView3d] = useState<FinPreviewView>('side');
-  const [viewDisplay, setViewDisplay] = useState<ViewDisplayState>(VIEW_DISPLAY_DEFAULT);
+  const [viewDisplay, setViewDisplay] = useState<ViewDisplayState>(readViewDisplay);
+  const changeViewDisplay = useCallback((next: ViewDisplayState) => {
+    setViewDisplay(next);
+    writeViewDisplay(next);
+  }, []);
   // The foil view's analysis: the other sections behind the foil (foil-analysis.ts).
   const [foilAnalysis, setFoilAnalysis] = useState<FoilAnalysis>(FOIL_ANALYSIS_DEFAULT);
   // A reference drawing behind the profile and the foil views, if one is showing (ghost.ts).
@@ -1952,7 +1957,7 @@ export function FinApp() {
             view={view3d}
             onView={setView3d}
             display={viewDisplay}
-            onDisplay={setViewDisplay}
+            onDisplay={changeViewDisplay}
             minThickness={settings.exportMin}
             section={section}
             onSection={setSection}
