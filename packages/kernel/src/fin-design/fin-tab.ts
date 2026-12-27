@@ -66,25 +66,25 @@ export const futuresKind = (base: FinBase): FuturesTabKind | null =>
         : null;
 
 /**
- * The FCS single tab (cm): a plain block, held by a grub screw in the side of the plug,
- * so it needs no notch or slot. It drops straight in: no rocking, so no rear clearance
- * and no front grub screw to keep clear of. Cant comes from the plug (0°, 5° or 9°), so
- * the fin itself has none.
+ * The FCS single tab (cm): a plain block (6.00 mm thick for clean plug fit), held by a
+ * grub screw in the side of the plug, so it needs no notch or slot. It drops straight in:
+ * no rocking, so no rear clearance and no front grub screw to keep clear of. Cant comes
+ * from the plug (0°, 5° or 9°), so the fin itself has none.
  */
-export const FCS_SINGLE_TAB = { length: 2.05, height: 1.35, thickness: 0.635 } as const;
+export const FCS_SINGLE_TAB = { length: 2.05, height: 1.35, thickness: 0.6 } as const;
 
 /**
- * The FCS 1 base (cm): two tabs the size of the FCS single tab, `gap` apart, their
- * lower corners rounded to `cornerRadius`. Fins are aligned from the back: the
- * trailing-edge root sits `rearBlade` behind the rear tab, so a bigger fin overhangs
- * further at the front. No cant: the plugs carry it. Owner's measurements of a stock
- * FCS 1 fin; aftermarket tabs have no grub-screw hole, so none is modelled.
+ * The FCS 1 base (cm): two tabs the size of the FCS single tab (6.00 mm thick), `gap`
+ * apart, their lower corners rounded to `cornerRadius`. Fins are aligned from the back:
+ * the trailing-edge root sits `rearBlade` behind the rear tab, so a bigger fin overhangs
+ * further at the front. No cant: the plugs carry it. Aftermarket tabs have no grub-screw
+ * hole, so none is modelled.
  */
 export const FCS1_BASE = {
   tabLength: 2.05,
   gap: 3.3,
   height: 1.35,
-  thickness: 0.635,
+  thickness: 0.6,
   cornerRadius: 0.15,
   rearBlade: 2.05,
 } as const;

@@ -52,9 +52,9 @@ describe('finTabOutline', () => {
     expect(finTabOutline('futures-canard').height).toBe(FUTURES_TABS.canard.height);
   });
 
-  it('is a plain 20.5 × 13.5 × 6.35 mm block for the FCS single tab', () => {
+  it('is a plain 20.5 × 13.5 × 6.00 mm block for the FCS single tab', () => {
     const t = finTabOutline('fcs-single');
-    expect([t.length, t.height, t.thickness]).toEqual([2.05, 1.35, 0.635]);
+    expect([t.length, t.height, t.thickness]).toEqual([2.05, 1.35, 0.6]);
     expect(t.parts).toHaveLength(1);
     expect(t.parts[0]!.segments).toHaveLength(4);
     // Closed and counter-clockwise: positive signed area, equal to length × height.
@@ -198,9 +198,9 @@ describe('the FCS 1 base', () => {
     return a;
   };
 
-  it('is two 20.5 × 13.5 × 6.35 mm tabs, 33 mm apart: 74 mm overall', () => {
+  it('is two 20.5 × 13.5 × 6.00 mm tabs, 33 mm apart: 74 mm overall', () => {
     expect(t.length).toBeCloseTo(7.4, 12);
-    expect([t.height, t.thickness]).toEqual([1.35, 0.635]);
+    expect([t.height, t.thickness]).toEqual([1.35, 0.6]);
     expect(t.parts).toHaveLength(2);
     const xs = t.parts.map((p) => p.segments.flatMap((s) => [s.from.x, s.to.x]));
     expect([Math.min(...xs[0]!), Math.max(...xs[0]!)]).toEqual([0, l]);

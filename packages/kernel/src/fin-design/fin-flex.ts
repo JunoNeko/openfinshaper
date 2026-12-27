@@ -275,8 +275,9 @@ export interface FinSkinCloth {
 }
 
 /**
- * Curated epoxy/E-glass and epoxy/carbon skin laminates (hand wet-layup ~40% Vf, vacuum bag ~52% Vf).
- * Properties anchored to Hexcel, Gurit, Toray T300/T700, and ASTM D7264 laminate datasheets.
+ * Curated epoxy/E-glass and epoxy/carbon skin laminates (hand wet-layup ~38% Vf, workshop
+ * vacuum bag ~46–48% Vf over 3D-printed/milled cores). Cured ply thicknesses reflect
+ * real wet-out laminate measurements (`gsm / (rho_f * Vf)`), not aerospace autoclave prepreg.
  */
 export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
   {
@@ -286,7 +287,7 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
     architecture: 'woven',
     process: 'hand',
     gsm: 135,
-    plyThicknessMm: 0.16,
+    plyThicknessMm: 0.23,
     e1GPa: 18.0,
     e2GPa: 17.0,
     g12GPa: 3.7,
@@ -300,7 +301,7 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
     architecture: 'woven',
     process: 'vac',
     gsm: 135,
-    plyThicknessMm: 0.13,
+    plyThicknessMm: 0.19,
     e1GPa: 22.0,
     e2GPa: 21.0,
     g12GPa: 4.4,
@@ -314,7 +315,7 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
     architecture: 'woven',
     process: 'hand',
     gsm: 200,
-    plyThicknessMm: 0.22,
+    plyThicknessMm: 0.28,
     e1GPa: 18.5,
     e2GPa: 17.5,
     g12GPa: 3.9,
@@ -328,7 +329,7 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
     architecture: 'woven',
     process: 'vac',
     gsm: 200,
-    plyThicknessMm: 0.18,
+    plyThicknessMm: 0.23,
     e1GPa: 22.5,
     e2GPa: 21.5,
     g12GPa: 4.5,
@@ -342,7 +343,7 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
     architecture: 'ud',
     process: 'hand',
     gsm: 300,
-    plyThicknessMm: 0.27,
+    plyThicknessMm: 0.34,
     e1GPa: 37.0,
     e2GPa: 9.0,
     g12GPa: 3.1,
@@ -356,7 +357,7 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
     architecture: 'ud',
     process: 'vac',
     gsm: 300,
-    plyThicknessMm: 0.21,
+    plyThicknessMm: 0.27,
     e1GPa: 44.0,
     e2GPa: 11.0,
     g12GPa: 4.1,
@@ -370,7 +371,7 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
     architecture: 'woven',
     process: 'hand',
     gsm: 200,
-    plyThicknessMm: 0.26,
+    plyThicknessMm: 0.3,
     e1GPa: 55.0,
     e2GPa: 55.0,
     g12GPa: 4.1,
@@ -384,7 +385,7 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
     architecture: 'woven',
     process: 'vac',
     gsm: 200,
-    plyThicknessMm: 0.21,
+    plyThicknessMm: 0.26,
     e1GPa: 65.0,
     e2GPa: 65.0,
     g12GPa: 4.8,
@@ -398,7 +399,7 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
     architecture: 'ud',
     process: 'hand',
     gsm: 200,
-    plyThicknessMm: 0.16,
+    plyThicknessMm: 0.3,
     e1GPa: 105.0,
     e2GPa: 8.0,
     g12GPa: 4.0,
@@ -412,7 +413,7 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
     architecture: 'ud',
     process: 'vac',
     gsm: 200,
-    plyThicknessMm: 0.12,
+    plyThicknessMm: 0.25,
     e1GPa: 130.0,
     e2GPa: 9.0,
     g12GPa: 5.0,
@@ -421,6 +422,12 @@ export const FIN_SKIN_CLOTHS: readonly FinSkinCloth[] = [
   },
 ];
 
+/**
+ * Per-face epoxy bondline / peel-ply surface build-up (mm) over textured 3D-printed cores
+ * (excluded from structural CLT fiber thickness, included in core & tab thinning).
+ */
+export const PRINTED_CORE_BONDLINE_MM = 0.12;
+
 /** Complete symmetric sandwich layup specification (3D-printed core + skins wrapping over tab). */
 export interface FinSandwichLayup {
   readonly id: string;
@@ -428,7 +435,7 @@ export interface FinSandwichLayup {
   readonly infillPercent: SandwichInfillPercent;
   readonly skin: FinSkinCloth;
   readonly pliesPerSide: number;
-  /** Total cured skin thickness per face of the fin (mm). */
+  /** Total cured skin + bondline build-up per face of the fin (mm), for core & tab thinning. */
   readonly skinThicknessMm: number;
   /** Human-readable schedule summary, e.g. `100% infill - 1 × 200 gsm woven e-glass (vac)`. */
   readonly label: string;
@@ -443,13 +450,14 @@ export const createSandwichLayup = (
 ): FinSandwichLayup => {
   const effectiveInfill: SandwichInfillPercent = core.solidOnly ? 100 : infillPercent;
   const prefix = core.solidOnly ? 'Solid core' : `${effectiveInfill}% infill`;
+  const bondlineMm = core.solidOnly ? 0 : PRINTED_CORE_BONDLINE_MM;
   return {
     id: `${core.id}__${effectiveInfill}__${skin.id}__${pliesPerSide}`,
     core,
     infillPercent: effectiveInfill,
     skin,
     pliesPerSide,
-    skinThicknessMm: Number((skin.plyThicknessMm * pliesPerSide).toFixed(2)),
+    skinThicknessMm: Number((skin.plyThicknessMm * pliesPerSide + bondlineMm).toFixed(2)),
     label: `${prefix} - ${pliesPerSide} × ${skin.label}`,
   };
 };
@@ -991,7 +999,8 @@ export const buildSandwichSpec = (
   return {
     qbCore: rotatedQMatrix(coreMat, 0),
     qbSkin: rotatedQMatrix(skinMat, skinAngle),
-    skinThicknessM: layup.skinThicknessMm * 1e-3,
+    // Use structural fiber ply thickness in CLT (exclude non-structural epoxy bondline).
+    skinThicknessM: layup.skin.plyThicknessMm * layup.pliesPerSide * 1e-3,
   };
 };
 

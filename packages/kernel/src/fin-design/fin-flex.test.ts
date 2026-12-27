@@ -465,6 +465,25 @@ describe('3D-printed core + composite skin sandwich CLT solver & recommender', (
     );
   });
 
+  it('computes realistic workshop cured skin + bondline thicknesses for 3D-printed cores', () => {
+    const petg = FIN_SANDWICH_CORES.find((c) => c.id === 'petg')!;
+    const phenolic = FIN_SANDWICH_CORES.find((c) => c.id === 'phenolic-linen')!;
+    const glass4ozVac = FIN_SKIN_CLOTHS.find((s) => s.id === 'eglass-135-vac')!;
+    const udCarbonVac = FIN_SKIN_CLOTHS.find((s) => s.id === 'carbon-200-ud-vac')!;
+
+    // 1 × 200 gsm UD carbon (vac) on printed PETG: 0.25 ply + 0.12 bondline = 0.37 mm/side (0.74 mm total).
+    const udLayup = createSandwichLayup(petg, 100, udCarbonVac, 1);
+    expect(udLayup.skinThicknessMm).toBeCloseTo(0.37, 2);
+
+    // 2 × 4 oz woven e-glass (vac) on printed PETG: 2 × 0.19 + 0.12 bondline = 0.50 mm/side (1.00 mm total).
+    const glassLayup = createSandwichLayup(petg, 100, glass4ozVac, 2);
+    expect(glassLayup.skinThicknessMm).toBeCloseTo(0.5, 2);
+
+    // Smooth solid phenolic core does not add the printed-core bondline allowance.
+    const phenolicGlass = createSandwichLayup(phenolic, 100, glass4ozVac, 2);
+    expect(phenolicGlass.skinThicknessMm).toBeCloseTo(0.38, 2);
+  });
+
   it('computes sandwich core cyclic-fatigue and root transverse-shear advisories', () => {
     const fin = defaultFinDesign('side', 'left');
     const petg = FIN_SANDWICH_CORES.find((c) => c.id === 'petg')!;
