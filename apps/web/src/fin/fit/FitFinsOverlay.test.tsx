@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { defaultCanard, defaultFinDesign, placeOnBase, type BezierBoard } from '@openshaper/kernel';
+import {
+  defaultCanard,
+  defaultFinDesign,
+  finDotX,
+  nudgeFore,
+  placeOnBase,
+  type BezierBoard,
+} from '@openshaper/kernel';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { lengthUnitByKey } from '../../format';
@@ -431,5 +438,60 @@ describe('FitFinsOverlay', () => {
         beforeDepths,
       );
     });
+  });
+
+  it('toggles Lock Box Position, disables placement fields while locked, and moves the fin dot when nudged on tab', () => {
+    const initialFin = defaultFinDesign('side', 'left');
+    const { rerender } = render(
+      <FitFinsOverlay
+        activeFin={initialFin}
+        activeFinName="Side fin"
+        initialUnits={mm}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(
+      screen.getByText('Lock Box Position if you want to reposition fins on tab'),
+    ).toBeTruthy();
+
+    const lockBtn = screen.getByRole('button', { name: 'Lock Box Position' });
+    expect(lockBtn.getAttribute('aria-pressed')).toBe('false');
+
+    const tailField = screen.getByLabelText(/Fin dot from tail/) as HTMLInputElement;
+    const beforeTailMm = Number.parseFloat(tailField.value);
+    expect(tailField.disabled).toBe(false);
+
+    // Lock box position -> placement inputs lock
+    fireEvent.click(lockBtn);
+    const lockedBtn = screen.getByRole('button', { name: 'Box Position Locked' });
+    expect(lockedBtn.getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getByLabelText(/Fin dot from tail/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/Fin dot from rail/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/Toe-in/) as HTMLInputElement).disabled).toBe(true);
+
+    // Nudge active fin forward on its tab -> fin dot moves forward by the tab shift
+    const nudged = nudgeFore(initialFin, 0.8);
+    const shiftMm = (finDotX(nudged) - finDotX(initialFin)) * 10;
+    expect(shiftMm).toBeGreaterThan(2);
+    rerender(
+      <FitFinsOverlay
+        activeFin={nudged}
+        activeFinName="Side fin"
+        initialUnits={mm}
+        onClose={() => {}}
+      />,
+    );
+    const afterTailMm = Number.parseFloat(
+      (screen.getByLabelText(/Fin dot from tail/) as HTMLInputElement).value,
+    );
+    expect(afterTailMm - beforeTailMm).toBeCloseTo(shiftMm, 0);
+
+    // Unlock -> inputs become editable again
+    fireEvent.click(lockedBtn);
+    expect(
+      screen.getByRole('button', { name: 'Lock Box Position' }).getAttribute('aria-pressed'),
+    ).toBe('false');
+    expect((screen.getByLabelText(/Fin dot from tail/) as HTMLInputElement).disabled).toBe(false);
   });
 });

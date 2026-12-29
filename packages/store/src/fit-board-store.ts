@@ -12,6 +12,8 @@ import {
   finGroups,
   getLength,
   mirrorFinIndex,
+  resolveFins,
+  specForLockedBox,
   widthBoundsAt,
   withCanardBox,
   withFinSet,
@@ -59,6 +61,8 @@ export interface FitBoardState {
   readonly selectedFin: number | null;
   /** Slot index currently linked live to OpenFinShaper's fin editor (plus its mirror if symmetrical). */
   readonly liveFinIndex: number | null;
+  /** Anchored board-plan `boxCenter` (cm) for each fin slot whose box position is locked. */
+  readonly lockedBoxes: Readonly<Record<number, Vec2>>;
   readonly past: readonly FitSnapshot[];
   readonly future: readonly FitSnapshot[];
   /** Non-null while dragging a fin dot in the 2D outline view. */
@@ -71,6 +75,8 @@ export interface FitBoardState {
     activeFinName?: string,
   ) => void;
   selectFin: (index: number | null) => void;
+  /** Toggle box-position lock on `index` (and its symmetrical partner when symmetrical). */
+  toggleLockBox: (index: number) => void;
   setFinSetup: (setup: FinSetup) => void;
   setFinSystem: (system: FinSystem) => void;
   setFinSymmetrical: (symmetrical: boolean) => void;
@@ -268,6 +274,53 @@ export const isLiveFinSlot = (
 const affectsSlot = (fins: FinConfig, target: number | null, edited: number): boolean =>
   isLiveFinSlot(fins, target, edited);
 
+const isSlotOrMirrorLocked = (
+  fins: FinConfig,
+  lockedBoxes: Readonly<Record<number, Vec2>>,
+  index: number,
+): boolean => {
+  if (lockedBoxes[index]) return true;
+  if (!fins.symmetrical) return false;
+  const mirror = mirrorFinIndex(fins.fins, index);
+  return mirror !== null && Boolean(lockedBoxes[mirror]);
+};
+
+const preserveLockedBoxes = (
+  b: BezierBoard,
+  nextFins: FinConfig,
+  lockedBoxes: Readonly<Record<number, Vec2>>,
+): FinConfig => {
+  let changed = false;
+  const fins = nextFins.fins.map((spec, i) => {
+    const locked = lockedBoxes[i];
+    if (!locked) return spec;
+    const adjusted = specForLockedBox(b, spec, locked);
+    if (
+      adjusted.trailingFromTail !== spec.trailingFromTail ||
+      adjusted.insetFromRail !== spec.insetFromRail
+    ) {
+      changed = true;
+      return adjusted;
+    }
+    return spec;
+  });
+  return changed ? { ...nextFins, fins } : nextFins;
+};
+
+const pruneLockedBoxes = (
+  lockedBoxes: Readonly<Record<number, Vec2>>,
+  finCount: number,
+): Readonly<Record<number, Vec2>> => {
+  const next: Record<number, Vec2> = {};
+  let changed = false;
+  for (const [key, pos] of Object.entries(lockedBoxes)) {
+    const idx = Number(key);
+    if (idx >= 0 && idx < finCount) next[idx] = pos;
+    else changed = true;
+  }
+  return changed ? next : lockedBoxes;
+};
+
 const applyFinPatch = (b: BezierBoard, index: number, patch: Partial<FinSpec>): BezierBoard => {
   if (index < 0 || index >= b.fins.fins.length) return b;
   const mirror = b.fins.symmetrical ? mirrorFinIndex(b.fins.fins, index) : null;
@@ -303,8 +356,9 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
       label: string,
       nextLiveFinIndex?: number | null,
       nextSelectedFin?: number | null,
+      nextLockedBoxes?: Readonly<Record<number, Vec2>>,
     ) => {
-      const { board, past, liveFinIndex, selectedFin } = get();
+      const { board, past, liveFinIndex, selectedFin, lockedBoxes } = get();
       if (!board) return;
       const nextPast = [
         ...past.slice(-(MAX_HISTORY - 1)),
@@ -315,10 +369,15 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
       const targetLive = nextLiveFinIndex !== undefined ? nextLiveFinIndex : liveFinIndex;
       const boundedLive =
         targetLive !== null && targetLive < nextFins.fins.length ? targetLive : null;
+      const targetLocked = pruneLockedBoxes(
+        nextLockedBoxes !== undefined ? nextLockedBoxes : lockedBoxes,
+        nextFins.fins.length,
+      );
       set({
         board: withFins(board, nextFins),
         selectedFin: boundedSel,
         liveFinIndex: boundedLive,
+        lockedBoxes: targetLocked,
         past: nextPast,
         future: [],
       });
@@ -329,6 +388,7 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
       source: null,
       selectedFin: null,
       liveFinIndex: null,
+      lockedBoxes: {},
       past: [],
       future: [],
       dragStartFins: null,
@@ -345,6 +405,7 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
           source,
           selectedFin: seededIndex,
           liveFinIndex: seededIndex,
+          lockedBoxes: {},
           past: [],
           future: [],
           dragStartFins: null,
@@ -352,6 +413,24 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
       },
 
       selectFin: (index) => set({ selectedFin: index }),
+
+      toggleLockBox: (index) => {
+        const { board, lockedBoxes } = get();
+        if (!board || index < 0 || index >= board.fins.fins.length) return;
+        const mirror = board.fins.symmetrical ? mirrorFinIndex(board.fins.fins, index) : null;
+        const targets = mirror !== null ? [index, mirror] : [index];
+        const next: Record<number, Vec2> = { ...lockedBoxes };
+        if (lockedBoxes[index]) {
+          for (const t of targets) delete next[t];
+        } else {
+          const resolved = resolveFins(board);
+          for (const t of targets) {
+            const r = resolved[t];
+            if (r) next[t] = r.boxCenter;
+          }
+        }
+        set({ lockedBoxes: next });
+      },
 
       setFinSetup: (setup) => {
         const { board } = get();
@@ -365,36 +444,66 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
             next = withPlugCant(next, 'canard', board.fins.plugCant.canard);
           }
         }
-        commitFins(next, 'Change fin setup', null);
+        commitFins(next, 'Change fin setup', null, undefined, {});
       },
 
       setFinSystem: (system) => {
-        const { board } = get();
+        const { board, lockedBoxes } = get();
         if (!board) return;
-        commitFins(withFinSystem(board.fins, system), 'Change fin system');
+        commitFins(
+          preserveLockedBoxes(board, withFinSystem(board.fins, system), lockedBoxes),
+          'Change fin system',
+        );
       },
 
       setFinSymmetrical: (symmetrical) => {
-        const { board } = get();
+        const { board, lockedBoxes } = get();
         if (!board) return;
-        commitFins({ ...board.fins, symmetrical }, 'Toggle fin symmetry');
+        let nextLocked = lockedBoxes;
+        if (symmetrical && Object.keys(lockedBoxes).length > 0) {
+          const resolved = resolveFins(board);
+          const expanded: Record<number, Vec2> = { ...lockedBoxes };
+          for (const key of Object.keys(lockedBoxes)) {
+            const idx = Number(key);
+            const mirror = mirrorFinIndex(board.fins.fins, idx);
+            if (mirror !== null && !expanded[mirror] && resolved[mirror]) {
+              expanded[mirror] = resolved[mirror]!.boxCenter;
+            }
+          }
+          nextLocked = expanded;
+        }
+        commitFins(
+          { ...board.fins, symmetrical },
+          'Toggle fin symmetry',
+          undefined,
+          undefined,
+          nextLocked,
+        );
       },
 
       setFinSet: (setId, size) => {
-        const { board } = get();
+        const { board, lockedBoxes } = get();
         if (!board) return;
-        commitFins(withFinSet(board.fins, setId, size), 'Change fin set', null);
+        commitFins(
+          preserveLockedBoxes(board, withFinSet(board.fins, setId, size), lockedBoxes),
+          'Change fin set',
+          null,
+        );
       },
 
       setLibraryFin: (index, id, size) => {
-        const { board, liveFinIndex } = get();
+        const { board, liveFinIndex, lockedBoxes } = get();
         if (!board || index < 0 || index >= board.fins.fins.length) return;
         const nextLive = affectsSlot(board.fins, liveFinIndex, index) ? null : liveFinIndex;
-        commitFins(withLibraryFin(board.fins, index, id, size), 'Change fin', nextLive);
+        commitFins(
+          preserveLockedBoxes(board, withLibraryFin(board.fins, index, id, size), lockedBoxes),
+          'Change fin',
+          nextLive,
+        );
       },
 
       setOwnFin: (index, design, name, live = false) => {
-        const { board, liveFinIndex } = get();
+        const { board, liveFinIndex, lockedBoxes } = get();
         if (!board || index < 0 || index >= board.fins.fins.length) return;
         const nextLive = live
           ? index
@@ -402,7 +511,7 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
             ? null
             : liveFinIndex;
         commitFins(
-          withOwnFin(board.fins, index, design, name),
+          preserveLockedBoxes(board, withOwnFin(board.fins, index, design, name), lockedBoxes),
           'Apply fin design',
           nextLive,
           live ? index : undefined,
@@ -410,16 +519,24 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
       },
 
       syncLiveFin: (design, name) => {
-        const { board, liveFinIndex } = get();
+        const { board, liveFinIndex, lockedBoxes } = get();
         if (!board || liveFinIndex === null || liveFinIndex >= board.fins.fins.length) return;
-        const nextFins = applyLiveFinToConfig(board.fins, liveFinIndex, design, name);
+        const nextFins = preserveLockedBoxes(
+          board,
+          applyLiveFinToConfig(board.fins, liveFinIndex, design, name),
+          lockedBoxes,
+        );
         set({ board: withFins(board, nextFins) });
       },
 
       linkLiveFin: (index, design, name) => {
-        const { board } = get();
+        const { board, lockedBoxes } = get();
         if (!board || index < 0 || index >= board.fins.fins.length) return;
-        const nextFins = applyLiveFinToConfig(board.fins, index, design, name);
+        const nextFins = preserveLockedBoxes(
+          board,
+          applyLiveFinToConfig(board.fins, index, design, name),
+          lockedBoxes,
+        );
         set({
           board: withFins(board, nextFins),
           selectedFin: index,
@@ -436,14 +553,25 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
       },
 
       setCanardBox: (box) => {
-        const { board } = get();
+        const { board, lockedBoxes } = get();
         if (!board) return;
-        commitFins(withCanardBox(board.fins, box), 'Change canard box');
+        commitFins(
+          preserveLockedBoxes(board, withCanardBox(board.fins, box), lockedBoxes),
+          'Change canard box',
+        );
       },
 
       updateFin: (index, patch, preview = false) => {
-        const { board } = get();
+        const { board, lockedBoxes } = get();
         if (!board) return;
+        if (
+          isSlotOrMirrorLocked(board.fins, lockedBoxes, index) &&
+          (patch.trailingFromTail !== undefined ||
+            patch.insetFromRail !== undefined ||
+            patch.toe !== undefined)
+        ) {
+          return;
+        }
         const next = applyFinPatch(board, index, patch);
         if (preview) {
           set({ board: next });
@@ -459,8 +587,9 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
       },
 
       moveFinToPlanPoint: (index, point, preview = false) => {
-        const { board } = get();
+        const { board, lockedBoxes } = get();
         if (!board) return;
+        if (isSlotOrMirrorLocked(board.fins, lockedBoxes, index)) return;
         const next = applyFinPlanPoint(board, index, point);
         if (preview) {
           set({ board: next });
@@ -487,16 +616,22 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
       },
 
       undo: (liveFin, liveName) => {
-        const { board, past, future, liveFinIndex } = get();
+        const { board, past, future, liveFinIndex, lockedBoxes } = get();
         if (!board || past.length === 0) return;
         const prev = past[past.length - 1]!;
+        const nextLocked = pruneLockedBoxes(lockedBoxes, prev.fins.fins.length);
         const restoredFins =
           prev.liveFinIndex !== null && liveFin && prev.liveFinIndex < prev.fins.fins.length
-            ? applyLiveFinToConfig(prev.fins, prev.liveFinIndex, liveFin, liveName)
+            ? preserveLockedBoxes(
+                board,
+                applyLiveFinToConfig(prev.fins, prev.liveFinIndex, liveFin, liveName),
+                nextLocked,
+              )
             : prev.fins;
         set({
           board: withFins(board, restoredFins),
           liveFinIndex: prev.liveFinIndex,
+          lockedBoxes: nextLocked,
           past: past.slice(0, -1),
           future: [{ fins: board.fins, label: prev.label, liveFinIndex }, ...future],
           selectedFin:
@@ -507,16 +642,22 @@ export const createFitBoardStore = (): StoreApi<FitBoardState> =>
       },
 
       redo: (liveFin, liveName) => {
-        const { board, past, future, liveFinIndex } = get();
+        const { board, past, future, liveFinIndex, lockedBoxes } = get();
         if (!board || future.length === 0) return;
         const next = future[0]!;
+        const nextLocked = pruneLockedBoxes(lockedBoxes, next.fins.fins.length);
         const restoredFins =
           next.liveFinIndex !== null && liveFin && next.liveFinIndex < next.fins.fins.length
-            ? applyLiveFinToConfig(next.fins, next.liveFinIndex, liveFin, liveName)
+            ? preserveLockedBoxes(
+                board,
+                applyLiveFinToConfig(next.fins, next.liveFinIndex, liveFin, liveName),
+                nextLocked,
+              )
             : next.fins;
         set({
           board: withFins(board, restoredFins),
           liveFinIndex: next.liveFinIndex,
+          lockedBoxes: nextLocked,
           past: [...past, { fins: board.fins, label: next.label, liveFinIndex }],
           future: future.slice(1),
           selectedFin:

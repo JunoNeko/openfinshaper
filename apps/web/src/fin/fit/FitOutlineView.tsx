@@ -12,6 +12,7 @@ import {
   finCavities,
   getLength,
   getMaxWidth,
+  mirrorFinIndex,
   planOutline,
   resolveFins,
   sampleOutline,
@@ -24,7 +25,7 @@ import {
   type Vec2,
 } from '@openshaper/kernel';
 import type { FitBoardState } from '@openshaper/store';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 import { fmtLen, type LengthUnit } from '../../format';
 
@@ -72,13 +73,11 @@ export function FitOutlineView({
   units: LengthUnit;
 }) {
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const baseBox = useMemo(
-    () => defaultViewBox(board),
-    [board.outline],
-  );
+  const baseBox = useMemo(() => defaultViewBox(board), [board.outline]);
   const [vb, setVb] = useState<ViewBox>(baseBox);
   const [svgPx, setSvgPx] = useState<{ w: number; h: number }>({ w: 960, h: 540 });
   const [draggingFin, setDraggingFin] = useState<number | null>(null);
+  const lockedBoxes = useSyncExternalStore(store.subscribe, () => store.getState().lockedBoxes);
   const panRef = useRef<{ startX: number; startY: number; vb: ViewBox; moved: boolean } | null>(
     null,
   );
@@ -103,10 +102,7 @@ export function FitOutlineView({
   const len = getLength(board);
   const halfPts = useMemo(() => sampleOutline(board.outline, 240), [board.outline]);
   const topOutlinePath = useMemo(() => ptsToPath(halfPts), [halfPts]);
-  const botOutlinePath = useMemo(
-    () => ptsToPath(halfPts.map((p) => vec2(p.x, -p.y))),
-    [halfPts],
-  );
+  const botOutlinePath = useMemo(() => ptsToPath(halfPts.map((p) => vec2(p.x, -p.y))), [halfPts]);
 
   // Swallow deck line (dashed, when a swallow tail is present).
   const swallowDeckPts = useMemo(() => {
@@ -218,6 +214,9 @@ export function FitOutlineView({
   const startFinDrag = (index: number) => (e: React.PointerEvent) => {
     e.stopPropagation();
     store.getState().selectFin(index);
+    const { lockedBoxes: locked, board: curBoard } = store.getState();
+    const mirror = curBoard?.fins.symmetrical ? mirrorFinIndex(curBoard.fins.fins, index) : null;
+    if (locked[index] || (mirror !== null && locked[mirror])) return;
     store.getState().beginDrag();
     setDraggingFin(index);
     svgRef.current?.setPointerCapture(e.pointerId);
@@ -228,7 +227,9 @@ export function FitOutlineView({
   const unitPerPx = 1 / pxPerUnit;
   const selFin = selectedFin !== null ? resolvedFins[selectedFin] : null;
   const selRailY = selFin
-    ? (selFin.side === 0 ? 0 : selFin.side * widthBoundsAt(board, selFin.dot.x).yOut)
+    ? selFin.side === 0
+      ? 0
+      : selFin.side * widthBoundsAt(board, selFin.dot.x).yOut
     : null;
 
   return (
@@ -340,6 +341,7 @@ export function FitOutlineView({
         {/* Fin base lines & draggable trailing-edge fin dots */}
         {resolvedFins.map((fin, i) => {
           const isSel = selectedFin === i;
+          const isLocked = Boolean(lockedBoxes[i]);
           return (
             <g key={`fin-${i}`}>
               <line
@@ -351,7 +353,7 @@ export function FitOutlineView({
                 strokeWidth={isSel ? 2.5 : 2}
                 strokeLinecap="round"
                 vectorEffect="non-scaling-stroke"
-                className="cursor-grab"
+                className={isLocked ? 'cursor-pointer' : 'cursor-grab'}
                 onPointerDown={startFinDrag(i)}
               />
               {/* Rail-offset dotted guide */}
@@ -377,7 +379,7 @@ export function FitOutlineView({
                 stroke="#07101C"
                 strokeWidth={1}
                 vectorEffect="non-scaling-stroke"
-                className="cursor-grab"
+                className={isLocked ? 'cursor-pointer' : 'cursor-grab'}
                 onPointerDown={startFinDrag(i)}
               />
             </g>

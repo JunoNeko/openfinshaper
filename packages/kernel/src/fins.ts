@@ -35,14 +35,7 @@ import { vec2, type Vec2 } from './vec2';
 
 /** Named fin configurations (count of fins differs per setup). */
 export type FinSetup =
-  | 'none'
-  | 'single'
-  | 'twin'
-  | 'thruster'
-  | 'quad'
-  | '2+1'
-  | '5-fin'
-  | 'twinzer';
+  'none' | 'single' | 'twin' | 'thruster' | 'quad' | '2+1' | '5-fin' | 'twinzer';
 
 /** Mounting system — drives the box/plug geometry routed into the board. */
 export type FinSystem = 'glass-on' | 'fcs-ii' | 'fcs-x2' | 'futures';
@@ -201,11 +194,7 @@ export const MIN_FUTURES_CANARD_CANT: PlugCant = 5;
  * the cant is topped up to `cfg.plugCant?.canard ?? 5` so FCS-plug library blades still
  * sit with >= 5° cant).
  */
-export const plugCantFor = (
-  cfg: FinConfig,
-  group: FinGroup | undefined,
-  bladeCant = 0,
-): number => {
+export const plugCantFor = (cfg: FinConfig, group: FinGroup | undefined, bladeCant = 0): number => {
   if (group === 'canard') {
     if ((cfg.canardBox ?? 'fcs-single') === 'futures-canard') {
       const target = Math.max(
@@ -649,6 +638,39 @@ const designTemplate = (d: FinDesign): Vec2[] => {
 };
 
 const clampPos = (x: number, length: number): number => Math.max(0.1, Math.min(length - 0.1, x));
+
+/**
+ * Distance (cm) along the fin's base (+ toward the nose) from its fin dot (`finDotX`)
+ * to its box/plug centre (`boxCenter`).
+ */
+export const boxCenterOffset = (spec: FinSpec): number => {
+  const d = spec.design;
+  if (!d) return spec.base / 2;
+  const tab = finTabOutline(d.base, d.outline);
+  return tab.rear + tab.length / 2 - finDotX(d);
+};
+
+/**
+ * Compute updated `trailingFromTail` and `insetFromRail` for `spec` so its resolved
+ * `boxCenter` stays fixed at `lockedBox` (cm, board plan coords) when the fin design
+ * or its fore-aft position on the tab changes.
+ */
+export const specForLockedBox = (b: BezierBoard, spec: FinSpec, lockedBox: Vec2): FinSpec => {
+  const length = getLength(b);
+  const toeRad = spec.toe * DEG_TO_RAD;
+  const sgn = spec.side === 0 ? 0 : -spec.side;
+  const a = sgn * toeRad;
+  const u = boxCenterOffset(spec);
+  const dotX = clampPos(lockedBox.x - Math.cos(a) * u, length);
+  const dotY = lockedBox.y - Math.sin(a) * u;
+  const insetFromRail =
+    spec.side === 0 ? 0 : Math.max(0, widthBoundsAt(b, dotX).yOut - Math.abs(dotY));
+  return {
+    ...spec,
+    trailingFromTail: dotX,
+    insetFromRail,
+  };
+};
 
 const resolveOne = (
   b: BezierBoard,

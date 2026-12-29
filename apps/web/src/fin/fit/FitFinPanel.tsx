@@ -33,6 +33,7 @@ import {
 } from '@openshaper/kernel';
 import { designFinRole, isLiveFinSlot, type FitBoardState } from '@openshaper/store';
 import { Button, Checkbox, Panel, PanelBody, PanelHeader, PanelTitle } from '@openshaper/ui';
+import { Lock, LockOpen } from 'lucide-react';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 import { DegField, LenField } from '../../components/fields';
@@ -91,6 +92,7 @@ function FinInspector({
   spec,
   group,
   isLive,
+  boxLocked,
   floating,
   fcsPlugCant,
   pairDistanceCm,
@@ -103,6 +105,7 @@ function FinInspector({
   spec: FinSpec;
   group: FinGroup | undefined;
   isLive: boolean;
+  boxLocked: boolean;
   floating: boolean;
   fcsPlugCant: number | null;
   pairDistanceCm: number | null;
@@ -157,6 +160,7 @@ function FinInspector({
         label="Fin dot from tail"
         valueCm={spec.trailingFromTail}
         units={units}
+        disabled={boxLocked}
         onCommit={(v) => patch({ trailingFromTail: Math.max(0, v) })}
       />
       {spec.side !== 0 && (
@@ -165,11 +169,36 @@ function FinInspector({
             label="Fin dot from rail"
             valueCm={spec.insetFromRail}
             units={units}
+            disabled={boxLocked}
             onCommit={(v) => patch({ insetFromRail: Math.max(0, v) })}
           />
-          <DegField label="Toe-in" value={spec.toe} onCommit={(v) => patch({ toe: v })} />
+          <DegField
+            label="Toe-in"
+            value={spec.toe}
+            disabled={boxLocked}
+            onCommit={(v) => patch({ toe: v })}
+          />
         </>
       )}
+      <div className="space-y-1 pt-1">
+        <Button
+          size="sm"
+          variant={boxLocked ? 'selected' : 'secondary'}
+          aria-pressed={boxLocked}
+          onClick={() => store.getState().toggleLockBox(index)}
+          className="gap-1.5"
+        >
+          {boxLocked ? (
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          {boxLocked ? 'Box Position Locked' : 'Lock Box Position'}
+        </Button>
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          Lock Box Position if you want to reposition fins on tab
+        </p>
+      </div>
       {pairDistanceCm !== null && (
         <div className="flex items-center gap-2 border-t border-border/60 pt-1.5">
           <span className="flex-1 text-muted-foreground">Between fin dots</span>
@@ -242,6 +271,7 @@ export function FitFinPanel({
   const board = useSyncExternalStore(store.subscribe, () => store.getState().board);
   const selectedFin = useSyncExternalStore(store.subscribe, () => store.getState().selectedFin);
   const liveFinIndex = useSyncExternalStore(store.subscribe, () => store.getState().liveFinIndex);
+  const lockedBoxes = useSyncExternalStore(store.subscribe, () => store.getState().lockedBoxes);
   const [choosing, setChoosing] = useState<null | 'set' | 'fin'>(null);
 
   const problems = useMemo(() => (board ? cavityProblems(board, finCavities(board)) : []), [board]);
@@ -355,6 +385,7 @@ export function FitFinPanel({
             <div className="flex flex-wrap gap-1">
               {cfg.fins.map((f, i) => {
                 const live = isLiveFinSlot(cfg, liveFinIndex, i);
+                const locked = Boolean(lockedBoxes[i]);
                 return (
                   <button
                     key={i}
@@ -365,7 +396,7 @@ export function FitFinPanel({
                         ? 'bg-[#F59E0B] text-[#07101C]'
                         : 'border border-border text-muted-foreground hover:text-foreground'
                     }`}
-                    title={`${finName(f.side, groups[i])}: ${finLabel(f)}${live ? ' (Live in editor)' : ''}`}
+                    title={`${finName(f.side, groups[i])}: ${finLabel(f)}${live ? ' (Live in editor)' : ''}${locked ? ' (Box locked)' : ''}`}
                   >
                     {live && (
                       <span
@@ -377,6 +408,7 @@ export function FitFinPanel({
                     )}
                     {sideLabel(f.side)[0]}
                     {i + 1}
+                    {locked && <Lock className="h-2.5 w-2.5" aria-hidden="true" />}
                   </button>
                 );
               })}
@@ -389,6 +421,7 @@ export function FitFinPanel({
                 spec={cfg.fins[selectedFin]!}
                 group={groups[selectedFin]}
                 isLive={isLiveFinSlot(cfg, liveFinIndex, selectedFin)}
+                boxLocked={Boolean(lockedBoxes[selectedFin])}
                 floating={floating}
                 fcsPlugCant={selectedFcsPlugCant}
                 pairDistanceCm={pairDistanceCm}
@@ -408,8 +441,8 @@ export function FitFinPanel({
             )}
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               Fins are placed by the fin dot, the root of the trailing edge: drag it on the outline,
-              or type its distances. Choosing another fin moves the box, not the dot. Fins follow
-              the rail and rocker, and are saved with the board.
+              or type its distances. Choosing another fin moves the box, not the dot — unless Box
+              Position is locked. Fins follow the rail and rocker, and are saved with the board.
             </p>
           </>
         )}

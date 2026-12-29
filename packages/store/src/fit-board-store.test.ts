@@ -5,8 +5,10 @@ import {
   defaultCanard,
   defaultFinConfig,
   defaultFinDesign,
+  finDotX,
   knot,
   noFins,
+  nudgeFore,
   placeOnBase,
   resolveFins,
   splineFromKnots,
@@ -288,5 +290,67 @@ describe('createFitBoardStore', () => {
     expect(store.getState().board!.fins.fins[0]!.trailingFromTail).toBeCloseTo(beforeX, 4);
     expect(store.getState().board!.fins.fins[0]!.name).toBe('Edited Canard');
     expect(store.getState().board!.fins.fins[0]!.design?.cant).toBe(8);
+  });
+
+  it('locks box position so nudging a fin forward on its tab moves the fin instead of the box', () => {
+    const store = createFitBoardStore();
+    const myFin = defaultFinDesign('side', 'left');
+    store
+      .getState()
+      .loadBoard(makeTestBoard(), { fileName: 'test.board', format: 'board' }, myFin, 'Side Fin');
+
+    // Baseline: unlocked -> moving the fin forward on its tab moves the box back, keeping dot fixed
+    const beforeUnlocked = resolveFins(store.getState().board!);
+    const nudgedForward = nudgeFore(myFin, 0.8);
+    const shiftCm = finDotX(nudgedForward) - finDotX(myFin);
+    expect(shiftCm).toBeGreaterThan(0.2);
+    store.getState().syncLiveFin(nudgedForward, 'Side Fin');
+    const afterUnlocked = resolveFins(store.getState().board!);
+    const expectedDx = Math.cos((beforeUnlocked[0]!.toe * Math.PI) / 180) * shiftCm;
+    expect(afterUnlocked[0]!.dot.x).toBeCloseTo(beforeUnlocked[0]!.dot.x, 4);
+    expect(beforeUnlocked[0]!.boxCenter.x - afterUnlocked[0]!.boxCenter.x).toBeCloseTo(
+      expectedDx,
+      4,
+    );
+
+    // Reset to original fin, then lock box position on port fin (0) -> mirrors lock to starboard (1)
+    store.getState().syncLiveFin(myFin, 'Side Fin');
+    const lockedBefore = resolveFins(store.getState().board!);
+    store.getState().toggleLockBox(0);
+    expect(store.getState().lockedBoxes[0]).toBeDefined();
+    expect(store.getState().lockedBoxes[1]).toBeDefined();
+
+    // Nudging forward on the tab while locked keeps both boxes fixed and moves both fins forward
+    store.getState().syncLiveFin(nudgedForward, 'Side Fin');
+    const lockedAfter = resolveFins(store.getState().board!);
+    expect(lockedAfter[0]!.boxCenter.x).toBeCloseTo(lockedBefore[0]!.boxCenter.x, 4);
+    expect(lockedAfter[0]!.boxCenter.y).toBeCloseTo(lockedBefore[0]!.boxCenter.y, 4);
+    expect(lockedAfter[1]!.boxCenter.x).toBeCloseTo(lockedBefore[1]!.boxCenter.x, 4);
+    expect(lockedAfter[1]!.boxCenter.y).toBeCloseTo(lockedBefore[1]!.boxCenter.y, 4);
+    expect(lockedAfter[0]!.dot.x - lockedBefore[0]!.dot.x).toBeCloseTo(expectedDx, 4);
+    expect(lockedAfter[1]!.dot.x - lockedBefore[1]!.dot.x).toBeCloseTo(expectedDx, 4);
+
+    // Direct position edits and dragging are blocked while locked
+    const dotXWhileLocked = store.getState().board!.fins.fins[0]!.trailingFromTail;
+    store.getState().updateFin(0, { trailingFromTail: dotXWhileLocked + 3 });
+    store.getState().moveFinToPlanPoint(0, vec2(40, -14));
+    expect(store.getState().board!.fins.fins[0]!.trailingFromTail).toBeCloseTo(dotXWhileLocked, 4);
+
+    // Swapping to a different library fin keeps the locked box position fixed
+    store.getState().setLibraryFin(0, 'keel', 'L');
+    const afterSwap = resolveFins(store.getState().board!);
+    expect(afterSwap[0]!.boxCenter.x).toBeCloseTo(lockedBefore[0]!.boxCenter.x, 4);
+    expect(afterSwap[0]!.boxCenter.y).toBeCloseTo(lockedBefore[0]!.boxCenter.y, 4);
+
+    // Unlocking restores normal editing
+    store.getState().toggleLockBox(0);
+    expect(store.getState().lockedBoxes[0]).toBeUndefined();
+    expect(store.getState().lockedBoxes[1]).toBeUndefined();
+    const afterUnlockDotX = store.getState().board!.fins.fins[0]!.trailingFromTail;
+    store.getState().updateFin(0, { trailingFromTail: afterUnlockDotX + 1.5 });
+    expect(store.getState().board!.fins.fins[0]!.trailingFromTail).toBeCloseTo(
+      afterUnlockDotX + 1.5,
+      4,
+    );
   });
 });
