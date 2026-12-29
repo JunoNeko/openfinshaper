@@ -34,7 +34,24 @@ describe('board importers with embedded fins, channels, and swallow tails', () =
     expect(board.fins.fins[0]!.trailingFromTail).toBeCloseTo(26.74, 1);
     expect(board.fins.fins[0]!.toe).toBeCloseTo(2.86, 1);
     expect(board.fins.fins[2]!.trailingFromTail).toBeCloseTo(16.54, 1);
-    expect(tessellateBoard(board).indices.length).toBeGreaterThan(1000);
+    const mesh = tessellateBoard(board, { targetFaceSize: 1.0 });
+    expect(mesh.indices.length).toBeGreaterThan(1000);
+    // Round tail must resolve smoothly near x = 0 (no wide pinched cone cap at x = eps)
+    const tailRingWidths = new Map<string, { x: number; maxY: number }>();
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const x = mesh.positions[i]!;
+      if (x > 2.0) continue;
+      const key = x.toFixed(4);
+      const y = Math.abs(mesh.positions[i + 1]!);
+      const cur = tailRingWidths.get(key);
+      if (!cur) tailRingWidths.set(key, { x, maxY: y });
+      else if (y > cur.maxY) cur.maxY = y;
+    }
+    const sortedTail = [...tailRingWidths.values()].sort((a, b) => a.x - b.x);
+    expect(sortedTail[0]!.x).toBeCloseTo(0, 4);
+    expect(sortedTail[1]!.x).toBeLessThan(0.02);
+    expect(sortedTail[1]!.maxY).toBeLessThanOrEqual(0.3);
+    expect(sortedTail.length).toBeGreaterThanOrEqual(12);
   });
 
   it('imports FBJB.s3dx geometry and Box_N thruster fin boxes (skipping deck leash plug)', () => {

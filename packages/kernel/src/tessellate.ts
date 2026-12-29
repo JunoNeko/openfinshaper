@@ -127,18 +127,12 @@ export const tessellateBoard = (board: BezierBoard, opts: TessellateOptions = {}
   // which the mesh has not gone through since the loft became point-blended.)
   const eps = Math.min(0.5, length * 1e-3);
   const channelled = boardChannels(board).length > 0;
-  // A square end drawn with a vertical edge has no width at the tip itself (the outline
-  // there is a vertical line), only a hair inside it. With channels running out through
-  // it, fanning that end to an apex webs over their mouths, so (on such a board) it is
-  // capped flat at the inset station instead. Boards without channels keep their meshes.
-  const squareEdge = (tip: number, inset: number) =>
-    channelled && getWidthAtPos(board, tip) < MIN_DIM && getWidthAtPos(board, inset) >= MIN_DIM;
-  const square0 = squareEdge(0, eps);
-  const square1 = squareEdge(length, length - eps);
-  const pointed0 = getWidthAtPos(board, 0) < MIN_DIM && !square0;
-  const pointed1 = getWidthAtPos(board, length) < MIN_DIM && !square1;
-  const x0 = pointed0 || square0 ? eps : 0;
-  const x1 = pointed1 || square1 ? length - eps : length;
+  const end0 = resolveEnd(board, 0, 1, eps);
+  const end1 = resolveEnd(board, length, -1, eps);
+  const pointed0 = end0.pointed;
+  const pointed1 = end1.pointed;
+  const x0 = end0.x;
+  const x1 = end1.x;
 
   const positions: number[] = [];
   const indices: number[] = [];
@@ -220,6 +214,52 @@ export const tessellateBoard = (board: BezierBoard, opts: TessellateOptions = {}
 const SNAP_SHARE = 0.25;
 
 /**
+ * Choose the outermost station `x` and whether the end is genuinely pointed for one
+ * tip of a board (`tip = 0, dir = 1` at the tail; `tip = length, dir = -1` at the nose).
+ *
+ * - Blunt end (`width(tip) >= MIN_DIM`): put the station right at `tip` and cap flat.
+ * - Vertical-edge square/squash end (`width(tip) < MIN_DIM`, yet within `probe` = 10 µm
+ *   the width is already `>= MIN_DIM`): the outline starts with a vertical transom
+ *   segment at `tip`; put the station at `tip + dir * probe` and cap flat instead of
+ *   fanning a wide transom into a pyramid beak.
+ * - Round end (`width` rises smoothly from 0 as √x past `MIN_DIM` before `eps`): bisect
+ *   in `[probe, eps]` for where `width` reaches `MIN_DIM`, shrinking the cone cap from
+ *   several centimetres wide down to `MIN_DIM` (5 mm) right at the true apex.
+ * - Sharp pointed end (`width(tip + dir * eps) < MIN_DIM`): keep the `eps` inset and
+ *   fan to `tip`.
+ */
+const resolveEnd = (
+  board: BezierBoard,
+  tip: number,
+  dir: 1 | -1,
+  eps: number,
+): { x: number; pointed: boolean } => {
+  const probe = Math.min(1e-3, eps * 0.01);
+  const wTip = getWidthAtPos(board, tip);
+  const wProbe = getWidthAtPos(board, tip + dir * probe);
+  // Vertical-edge square/squash end: width jumps abruptly across a degenerate x = tip
+  // segment (even when valueAt(tip) lands slightly above MIN_DIM on that segment).
+  // Step `probe` (10 µm) inside past the vertical edge and cap flat there.
+  if (wProbe >= MIN_DIM && (wTip < MIN_DIM || wProbe - wTip > MIN_DIM)) {
+    return { x: tip + dir * probe, pointed: false };
+  }
+  if (wTip >= MIN_DIM) {
+    return { x: tip, pointed: false };
+  }
+  if (getWidthAtPos(board, tip + dir * eps) < MIN_DIM) {
+    return { x: tip + dir * eps, pointed: true };
+  }
+  let lo = probe;
+  let hi = eps;
+  for (let i = 0; i < 28; i++) {
+    const mid = (lo + hi) / 2;
+    if (getWidthAtPos(board, tip + dir * mid) >= MIN_DIM) hi = mid;
+    else lo = mid;
+  }
+  return { x: tip + dir * hi, pointed: true };
+};
+
+/**
  * Where the stations go: evenly from `x0` to `x1`, plus one on each feature the board
  * has between them, where its surface turns sharply along its length:
  *
@@ -229,8 +269,9 @@ const SNAP_SHARE = 0.25;
  *   stretched across the gap to the next station, webbing the corner (owner's diamond
  *   tail, 2026-11).
  *
- * A feature near a station moves that station onto it, else it is added between two.
- * A board with no features keeps its stations exactly.
+ * Intervals where the outline curves tightly (round tails and noses, where width grows
+ * as √x and uniform x spacing leaves coarse chords) or where a channel crosses a curved
+ * rail are then adaptively subdivided so the mesh tracks the true outline cleanly.
  */
 const stationXs = (board: BezierBoard, x0: number, x1: number, n: number): number[] => {
   const xs = Array.from({ length: n }, (_, s) => x0 + ((x1 - x0) * s) / (n - 1));
@@ -254,16 +295,16 @@ const stationXs = (board: BezierBoard, x0: number, x1: number, n: number): numbe
       .sort((a, b) => a - b)
       .filter((x, i, all) => i === 0 || x - all[i - 1]! > 1e-6);
   }
-  if (channels.length === 0) return merged;
 
-  // Where a channel runs out through a curved rail (e.g. a round or thumb tail),
-  // uniform x spacing leaps several centimetres laterally across a channel trough or
-  // step wall in one band, webbing straight across the exit. Subdivide any interval
-  // where a channel meets the rail so the mesh follows both the curved outline and
-  // the channel floor/wall profile cleanly.
+  // Subdivide intervals where the outline bends tightly (e.g. a round tail or nose,
+  // where uniform x spacing jumps centimetres laterally and cuts flat chords across the
+  // curve) or where a channel runs out through a curved rail.
   const maxLatStep = Math.min(step, 0.5);
-  const dOuter = (x: number, w: number) => channelDepthAt(channels, x, w);
-  const dInner = (x: number, w: number) => channelDepthAt(channels, x, Math.max(0, w - 0.02));
+  const outlineFlatness = Math.min(0.025, step * 0.05);
+  const hasChannels = channels.length > 0;
+  const dOuter = (x: number, w: number) => (hasChannels ? channelDepthAt(channels, x, w) : 0);
+  const dInner = (x: number, w: number) =>
+    hasChannels ? channelDepthAt(channels, x, Math.max(0, w - 0.02)) : 0;
   const refined: number[] = [merged[0]!];
   const refine = (
     a: number,
@@ -276,27 +317,38 @@ const stationXs = (board: BezierBoard, x0: number, x1: number, n: number): numbe
     ib: number,
     depth: number,
   ): void => {
-    const m = (a + b) / 2;
-    const wm = half(m);
-    const dm = dOuter(m, wm);
-    const im = dInner(m, wm);
-    const active = da > 0 || db > 0 || dm > 0 || ia > 0 || ib > 0 || im > 0;
-    if (!active || depth >= 12 || b - a <= 0.005) {
+    if (depth >= 14 || b - a <= 0.002) {
       refined.push(b);
       return;
     }
+    const m = (a + b) / 2;
+    const wm = half(m);
     const dhw = Math.abs(wb - wa);
     const hwDev = Math.abs(wm - (wa + wb) / 2);
-    const dDev = Math.max(Math.abs(dm - (da + db) / 2), Math.abs(im - (ia + ib) / 2));
-    const dd = Math.max(Math.abs(db - da), Math.abs(ib - ia));
-    const edgeCross = da > 0 !== db > 0 || ia > 0 !== ib > 0;
-    if (
-      dhw > maxLatStep ||
-      hwDev > 0.04 ||
-      dDev > 0.015 ||
-      (edgeCross && (dhw > 0.02 || b - a > 0.02)) ||
-      (dd > 0.08 && dhw > 0.05)
-    ) {
+    let needSplit = dhw > maxLatStep || hwDev > outlineFlatness;
+
+    let dm = 0;
+    let im = 0;
+    if (hasChannels) {
+      dm = dOuter(m, wm);
+      im = dInner(m, wm);
+      const active = da > 0 || db > 0 || dm > 0 || ia > 0 || ib > 0 || im > 0;
+      if (active && depth < 12 && b - a > 0.005) {
+        const dDev = Math.max(Math.abs(dm - (da + db) / 2), Math.abs(im - (ia + ib) / 2));
+        const dd = Math.max(Math.abs(db - da), Math.abs(ib - ia));
+        const edgeCross = da > 0 !== db > 0 || ia > 0 !== ib > 0;
+        if (
+          hwDev > 0.04 ||
+          dDev > 0.015 ||
+          (edgeCross && (dhw > 0.02 || b - a > 0.02)) ||
+          (dd > 0.08 && dhw > 0.05)
+        ) {
+          needSplit = true;
+        }
+      }
+    }
+
+    if (needSplit) {
       refine(a, m, wa, wm, da, dm, ia, im, depth + 1);
       refine(m, b, wm, wb, dm, db, im, ib, depth + 1);
     } else {
@@ -432,7 +484,7 @@ const tessellateCutout = (
   // short of the tip edge.
   const swallowed = board.swallow !== undefined;
   const x0 = swallowed ? Math.min(0.01, length * 1e-4) : eps;
-  const x1 = length - eps;
+  const x1 = resolveEnd(board, length, -1, eps).x;
   const half = ringHalf(ringSteps);
   const ladder = ringFractions(board, half);
   const cut = boardChannels(board).length > 0;
